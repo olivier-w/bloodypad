@@ -207,6 +207,9 @@ pub fn App.dark(s: App) -> bool { s.theme ?? s.system_dark }
 
 pub fn App.tab_of(s: App, id: u64) -> Option<u64> { s.docs.find_index { d => d.id == id } }
 
+/// The window's title, with a star while there is something to save.
+pub fn App.title(s: App) -> str { "${if s.docs[s.tab].dirty() { "*" } else { "" }}${s.docs[s.tab].name} - Bloodypad" }
+
 /// The document whose tab the quick switcher points at, when it is not the open one.
 fn App.behind(s: App) -> u64 {
     if s.quick.open && s.quick.pick < s.quick.items.len() {

@@ -305,3 +305,12 @@ test "messages stay without animations" {
         assert s.note_in.x == 0.0
     }
 }
+
+test "the title marks an unsaved page" {
+    provide { ui.WindowHost } {
+        let s = with_text("one")
+        assert s.title() == "Untitled - Bloodypad"
+        told(mut s, .Type("x"))
+        assert s.title() == "*Untitled - Bloodypad"
+    }
+}

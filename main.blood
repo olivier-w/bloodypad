@@ -265,7 +265,7 @@ fn window(mut s: App, lines: Lines) -> u8 needs { ui.WindowHost, ui.desktop.Host
 
         if s.dark() != dark { dark = s.dark(); let _ = sh.set_theme(if dark { .Dark } else { .Light }) }
         s.meter = move m
-        let named = "${s.docs[i].name} - Bloodypad"
+        let named = s.title()
         if named != title { let _ = sh.set_title(named); title = move named }
         let unsaved = s.docs.any { d => d.dirty() }
         Pane.hold(if unsaved { "Some pages are not saved yet" } else { "" })
