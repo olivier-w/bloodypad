@@ -216,6 +216,9 @@ fn fence_language(info: str) -> str {
     match std.text.ascii_lower_str(word[0..end].clone()) { "" | "text" | "txt" | "plain" => "plain", "powershell" | "ps1" | "bat" | "cmd" | "go" | "java" | "cs" | "csharp" | "php" | "ruby" | "rb" | "lua" | "zig" => "generic", name => name }
 }
 
+/// Whether `line` is inside a block of code in Markdown.
+pub fn Doc.in_fence(mut d: Doc, line: u64) -> bool { d.dressed && d.flow_at(line).fence != 0 }
+
 pub fn Doc.line_text(d: Doc, line: u64) -> str { std.text.from_utf8_lossy(d.text.take(d.text.start(line), d.text.end(line)).view_of()) }
 
 /// The highlighter's state at the start of `line`. Far past anything read so far it is a guess,

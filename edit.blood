@@ -153,6 +153,7 @@ pub fn Doc.erase(mut d: Doc, forward: bool, word: bool) {
 fn Doc.unindent_mark(mut d: Doc) -> bool {
     if !d.dressed { return false }
     let line = d.text.line_at(d.caret)
+    if d.in_fence(line) { return false }
     let start = d.text.start(line)
     let text = d.line_text(line)
     let s = shape_of(text)
@@ -168,7 +169,7 @@ pub fn Doc.new_line(mut d: Doc) {
     let text = d.line_text(line)
     let col = d.from() - start
     let with = d.eol()
-    let s = if d.dressed { shape_of(text) } else { Shape { body: indent_of(text) } }
+    let s = if d.dressed && !d.in_fence(line) { shape_of(text) } else { Shape { body: indent_of(text) } }
     let listed = s.block == .Bullet || s.block == .Task || s.block == .Ordered || s.quote > 0
     if listed && s.body == text.len() && col == text.len() && d.from() == d.to() {
         // Enter on an empty item ends the list.
@@ -214,7 +215,7 @@ pub fn Doc.indent(mut d: Doc, out: bool) {
     let first = d.text.line_at(d.from())
     let last = d.text.line_at(d.to())
     if last > first && d.to() == d.text.start(last) { last -= 1 }
-    let listed = d.dressed && first == last && { let s = shape_of(d.line_text(first)); s.block == .Bullet || s.block == .Task || s.block == .Ordered }
+    let listed = d.dressed && first == last && !d.in_fence(first) && { let s = shape_of(d.line_text(first)); s.block == .Bullet || s.block == .Task || s.block == .Ordered }
     if !out && first == last && !listed { d.change(d.from(), d.to(), unit, false); return }
     let anchor = d.anchor
     let caret = d.caret

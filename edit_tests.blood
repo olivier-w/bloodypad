@@ -182,3 +182,13 @@ test "selected marks come off" {
     two.wrap_in("*")
     assert look(two) == "*^**a** and **b**|*"
 }
+
+test "code blocks are not lists" {
+    let d = doc("```\n- one|\n```", "a.md")
+    d.crlf = false
+    d.new_line()
+    assert look(d) == "```\n- one\n|\n```"
+    let b = doc("```\n- |\n```", "a.md")
+    b.erase(false, false)
+    assert look(b) == "```\n-|\n```"
+}
