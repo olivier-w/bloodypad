@@ -1,0 +1,72 @@
+namespace bloodypad
+
+/// Writes the flags of every byte as a letter: b, i, c, s, l, or m for a mark.
+fn flags(line: str) -> str {
+    let attr: Vec<u8> = Vec.filled(line.len(), 0)
+    inline(line, 0, mut attr)
+    let out = ""
+    for a in attr {
+        out.push(if a & MARK != 0 { "m" } else if a & CODE != 0 { "c" } else if a & STRIKE != 0 { "s" } else if a & BOLD != 0 && a & ITALIC != 0 { "B" }
+            else if a & BOLD != 0 { "b" } else if a & ITALIC != 0 { "i" } else if a & LINK != 0 { "l" } else { "." })
+    }
+    out
+}
+
+test "bold, italic and struck words" {
+    assert flags("a **b** c") == "..mmbmm.."
+    assert flags("*a* _b_") == "mim.mim"
+    assert flags("***ab***") == "mmmBBmmm"
+    assert flags("~~no~~ ~x~") == "mmssmm...."
+    assert flags("2 * 3 * 4") == "........."
+    assert flags("snake_case_name") == "..............."
+    assert flags("**a *b* c**") == "mmbbmBmbbmm"
+    assert flags("**open") == "......"
+}
+
+test "code, links and escapes" {
+    assert flags("`a*b*` x") == "mccccm.."
+    assert flags("``a`b`` ") == "mmcccmm."
+    assert flags("[ab](c)") == "mllmmmm"
+    assert flags("![ab](c)") == "mmllmmmm"
+    assert flags("[a] (b)") == "......."
+    assert flags("\\*a*") == "m..."
+    assert flags("see http://a.b. ok") == "....llllllllll...."[0..18]
+    assert address_at("see [a](http://x.y) now", 5) == .Some("http://x.y")
+    assert address_at("go https://a.b/c.", 8) == .Some("https://a.b/c")
+    assert address_at("nothing", 2) is .None
+}
+
+test "blocks" {
+    assert shape_of("## Hi").level == 2 && shape_of("## Hi").body == 3
+    assert shape_of("#hash").block == .Text
+    assert shape_of("- item").block == .Bullet
+    assert shape_of("  - [x] done").done && shape_of("  - [x] done").body == 8
+    assert shape_of("- [ ]").block == .Task
+    assert shape_of("12. twelve").block == .Ordered && shape_of("12. twelve").body == 4
+    assert shape_of("---").block == .Rule && shape_of("* * *").block == .Rule
+    assert shape_of("> > deep").quote == 2 && shape_of("> > deep").body == 4
+    assert shape_of("   ").block == .Blank && shape_of("").block == .Blank
+    assert fence_of("```rust") is .Some(_)
+    assert fence_of("``") is .None
+    assert is_table_rule("|---|:--:|") && !is_table_rule("---")
+    assert cells_of("| a | bc |") == [(2, 3), (6, 8)]
+    assert cells_of("a|b") == [(0, 1), (2, 3)]
+}
+
+test "odd input never traps" {
+    let seed: u64 = 3
+    let pool = "*_~`[]()!<>#-|\\ ahttp://:.x1"
+    for _ in 0..4000u64 {
+        let line = ""
+        for _ in 0..24u64 {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407)
+            let k = (seed >> 40) % pool.len()
+            line.push(pool[k..k + 1])
+        }
+        let _ = flags(line)
+        assert shape_of(line).body <= line.len()
+        let _ = fence_of(line)
+        let _ = cells_of(line)
+        let _ = address_at(line, 4)
+    }
+}

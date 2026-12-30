@@ -1,0 +1,297 @@
+/// Just enough Markdown to dress a line while it is being edited: what kind of block it is, and
+/// which of its bytes are bold, code, links or the marks that make them so.
+namespace bloodypad
+
+pub const BOLD: u8 = 1
+pub const ITALIC: u8 = 2
+pub const CODE: u8 = 4
+pub const STRIKE: u8 = 8
+pub const LINK: u8 = 16
+/// The marks themselves, hidden unless the caret is on their line.
+pub const MARK: u8 = 32
+/// Bytes that emphasis must leave alone, like the inside of code.
+const SOLID: u8 = 64
+
+@derive(Copy, Eq, Show)
+pub enum Block { Blank, Text, Heading, Bullet, Ordered, Task, Rule }
+
+@derive(Copy)
+pub struct Shape {
+    pub block: Block = .Text
+    /// 1 to 6 for headings.
+    pub level: u64 = 0
+    /// How many `>` come first.
+    pub quote: u64 = 0
+    /// Where the block's own mark begins, after quote marks and indentation.
+    pub lead: u64 = 0
+    /// Where its words begin.
+    pub body: u64 = 0
+    pub done: bool = false
+}
+
+pub fn shape_of(line: [u8]) -> Shape {
+    let n = line.len()
+    let s = Shape {}
+    let i: u64 = 0
+    loop {
+        let j = i
+        while j < n && line[j] == ' ' && j < i + 4 { j += 1 }
+        if j >= n || line[j] != '>' { break }
+        s.quote += 1
+        i = j + 1
+        if i < n && line[i] == ' ' { i += 1 }
+    }
+    while i < n && (line[i] == ' ' || line[i] == '\t') { i += 1 }
+    s.lead = i
+    s.body = i
+    if i == n { s.block = .Blank; return s }
+    let c = line[i]
+    if c == '#' {
+        let j = i
+        while j < n && line[j] == '#' { j += 1 }
+        if j - i <= 6 && (j == n || line[j] == ' ') {
+            s.block = .Heading
+            s.level = j - i
+            while j < n && line[j] == ' ' { j += 1 }
+            s.body = j
+            return s
+        }
+    }
+    if (c == '-' || c == '*' || c == '_') && is_rule(line, i, c) { s.block = .Rule; return s }
+    if (c == '-' || c == '*' || c == '+') && i + 1 < n && line[i + 1] == ' ' {
+        s.block = .Bullet
+        s.body = i + 2
+        if i + 4 < n && line[i + 2] == '[' && line[i + 4] == ']' && (i + 5 == n || line[i + 5] == ' ') {
+            let x = line[i + 3]
+            if x == ' ' || x == 'x' || x == 'X' {
+                s.block = .Task
+                s.done = x != ' '
+                s.body = std.num.min(i + 6, n)
+            }
+        }
+        return s
+    }
+    let j = i
+    while j < n && j < i + 9 && std.text.is_ascii_digit(line[j]) { j += 1 }
+    if j > i && j + 1 < n && (line[j] == '.' || line[j] == ')') && line[j + 1] == ' ' {
+        s.block = .Ordered
+        s.body = j + 2
+    }
+    s
+}
+
+fn is_rule(line: [u8], from: u64, c: u8) -> bool {
+    let count: u64 = 0
+    for i in from..line.len() {
+        if line[i] == c { count += 1 } else if line[i] != ' ' { return false }
+    }
+    count >= 3
+}
+
+/// The run of backticks or tildes that opens or closes a code block, and what follows it.
+pub fn fence_of(line: [u8]) -> Option<(u8, u64, u64)> {
+    let i: u64 = 0
+    while i < line.len() && line[i] == ' ' { i += 1 }
+    if i >= line.len() || (line[i] != '`' && line[i] != '~') { return .None }
+    let c = line[i]
+    let j = i
+    while j < line.len() && line[j] == c { j += 1 }
+    if j - i < 3 { return .None }
+    if c == '`' { for k in j..line.len() { if line[k] == '`' { return .None } } }
+    .Some((c, j - i, j))
+}
+
+struct Delim { at: u64, count: u64, ch: u8 }
+
+fn wordy(b: u8) -> bool { b >= 0x80 || std.text.is_ascii_alnum(b) }
+
+/// Marks up `line` from `from` on; `attr` has a byte of flags for each byte of the line.
+pub fn inline(line: [u8], from: u64, mut attr: Vec<u8>) {
+    let n = line.len()
+    let i = from
+    while i < n {
+        let c = line[i]
+        if c == '\\' && i + 1 < n && line[i + 1] > 32 && line[i + 1] < 127 && !std.text.is_ascii_alnum(line[i + 1]) {
+            attr[i] |= MARK | SOLID
+            attr[i + 1] |= SOLID
+            i += 2
+        } else if c == '`' {
+            let j = i
+            while j < n && line[j] == '`' { j += 1 }
+            let run = j - i
+            let end = closing_ticks(line, j, run)
+            if end is .Some(e) {
+                paint(mut attr, i, j, MARK | SOLID)
+                paint(mut attr, j, e, CODE | SOLID)
+                paint(mut attr, e, e + run, MARK | SOLID)
+                i = e + run
+            } else { i = j }
+        } else if c == '[' || (c == '!' && i + 1 < n && line[i + 1] == '[') {
+            let open = if c == '!' { i + 1 } else { i }
+            if link_at(line, open) is .Some((close, end)) {
+                paint(mut attr, i, open + 1, MARK | SOLID)
+                paint(mut attr, open + 1, close, LINK)
+                paint(mut attr, close, end, MARK | SOLID)
+                i = open + 1
+            } else { i = open + 1 }
+        } else if attr[i] & SOLID != 0 {
+            i += 1
+        } else if c == '<' && url_len(line, i + 1) > 0 {
+            let end = i + 1 + url_len(line, i + 1)
+            if end < n && line[end] == '>' {
+                paint(mut attr, i, i + 1, MARK | SOLID)
+                paint(mut attr, i + 1, end, LINK | SOLID)
+                paint(mut attr, end, end + 1, MARK | SOLID)
+                i = end + 1
+            } else { i += 1 }
+        } else if c == 'h' && (i == 0 || !wordy(line[i - 1])) && url_len(line, i) > 0 {
+            let end = i + url_len(line, i)
+            paint(mut attr, i, end, LINK | SOLID)
+            i = end
+        } else { i += 1 }
+    }
+    emphasis(line, from, mut attr)
+}
+
+fn paint(mut attr: Vec<u8>, from: u64, to: u64, flags: u8) { for i in from..to { attr[i] |= flags } }
+
+fn closing_ticks(line: [u8], from: u64, run: u64) -> Option<u64> {
+    let i = from
+    while i < line.len() {
+        if line[i] != '`' { i += 1; continue }
+        let j = i
+        while j < line.len() && line[j] == '`' { j += 1 }
+        if j - i == run { return .Some(i) }
+        i = j
+    }
+    .None
+}
+
+/// For `[words](address)` starting at `open`: where the words end and where the whole thing ends.
+fn link_at(line: [u8], open: u64) -> Option<(u64, u64)> {
+    let depth: u64 = 0
+    let i = open
+    while i < line.len() {
+        if line[i] == '\\' { i += 2; continue }
+        if line[i] == '[' { depth += 1 }
+        if line[i] == ']' {
+            depth -= 1
+            if depth == 0 { break }
+        }
+        i += 1
+    }
+    if i + 1 >= line.len() || line[i + 1] != '(' { return .None }
+    let close = i
+    depth = 0
+    i += 1
+    while i < line.len() {
+        if line[i] == '(' { depth += 1 }
+        if line[i] == ')' {
+            depth -= 1
+            if depth == 0 { return .Some((close, i + 1)) }
+        }
+        i += 1
+    }
+    .None
+}
+
+fn url_len(line: [u8], at: u64) -> u64 {
+    let rest = line.len() - std.num.min(at, line.len())
+    let head: u64 = if rest > 8 && std.bytes.eq(line[at..at + 8], "https://") { 8 } else if rest > 7 && std.bytes.eq(line[at..at + 7], "http://") { 7 } else { return 0 }
+    let end = at + head
+    while end < line.len() && line[end] > ' ' && line[end] != '<' && line[end] != '>' && line[end] != '"' && line[end] != ')' && line[end] != ']' && line[end] != '`' { end += 1 }
+    while end > at + head && (line[end - 1] == '.' || line[end - 1] == ',' || line[end - 1] == ';' || line[end - 1] == ':' || line[end - 1] == '\'' || line[end - 1] == '!' || line[end - 1] == '?') { end -= 1 }
+    if end == at + head { 0 } else { end - at }
+}
+
+/// The address to open when the byte at `at` is part of a link.
+pub fn address_at(line: [u8], at: u64) -> Option<str> {
+    for i in 0..line.len() {
+        if line[i] == '[' {
+            if link_at(line, i) is .Some((close, end)) {
+                if at >= i && at < end {
+                    let stop = close + 2
+                    while stop < end - 1 && line[stop] != ' ' { stop += 1 }
+                    return .Some(std.text.from_utf8_lossy(line[close + 2..stop]))
+                }
+            }
+        }
+        let n = if line[i] == 'h' { url_len(line, i) } else { 0 }
+        if n > 0 && at >= i && at < i + n { return .Some(std.text.from_utf8_lossy(line[i..i + n])) }
+    }
+    .None
+}
+
+fn emphasis(line: [u8], from: u64, mut attr: Vec<u8>) {
+    let n = line.len()
+    let open: Vec<Delim> = []
+    let i = from
+    while i < n {
+        let c = line[i]
+        if (c != '*' && c != '_' && c != '~') || attr[i] & SOLID != 0 { i += 1; continue }
+        let j = i
+        while j < n && line[j] == c && attr[j] & SOLID == 0 { j += 1 }
+        let left = j - i
+        let before: u8 = if i > from { line[i - 1] } else { ' ' }
+        let after: u8 = if j < n { line[j] } else { ' ' }
+        let opens = after != ' ' && after != '\t' && !(c == '_' && wordy(before))
+        let closes = before != ' ' && before != '\t' && !(c == '_' && wordy(after))
+        let at = i
+        if closes {
+            let k = open.len()
+            while k > 0 && left > 0 {
+                k -= 1
+                if open[k].ch != c { continue }
+                let both = std.num.min(open[k].count, left)
+                if c == '~' && both < 2 { continue }
+                let used = std.num.min(both, 2u64)
+                let start = open[k].at + open[k].count - used
+                paint(mut attr, start, start + used, MARK)
+                paint(mut attr, start + used, at, if c == '~' { STRIKE } else if used == 2 { BOLD } else { ITALIC })
+                paint(mut attr, at, at + used, MARK)
+                at += used
+                left -= used
+                open[k].count -= used
+                open.truncate(if open[k].count == 0 { k } else { k + 1 })
+                k = open.len()
+            }
+        }
+        if opens && left > 0 { open.push(Delim { at, count: left, ch: c }) }
+        i = j
+    }
+}
+
+/// The cells of a table row, as pairs of byte offsets with the padding left out.
+pub fn cells_of(line: [u8]) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    let end = line.len()
+    while end > 0 && line[end - 1] == ' ' { end -= 1 }
+    let from: u64 = 0
+    while from < end && line[from] == ' ' { from += 1 }
+    if from < end && line[from] == '|' { from += 1 }
+    let i = from
+    while i <= end {
+        if i < end && line[i] == '\\' { i += 2; continue }
+        if i == end || line[i] == '|' {
+            if i == end && from == end { break }
+            let a = from
+            let b = i
+            while a < b && line[a] == ' ' { a += 1 }
+            while b > a && line[b - 1] == ' ' { b -= 1 }
+            out.push((a, b))
+            from = i + 1
+        }
+        i += 1
+    }
+    out
+}
+
+/// True for the line of dashes under a table's headings.
+pub fn is_table_rule(line: [u8]) -> bool {
+    let dashes: u64 = 0
+    let bars: u64 = 0
+    for c in line {
+        if c == '-' { dashes += 1 } else if c == '|' { bars += 1 } else if c != ' ' && c != ':' { return false }
+    }
+    dashes >= 1 && bars >= 1
+}
