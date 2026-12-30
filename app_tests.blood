@@ -405,3 +405,12 @@ test "a line and a column" {
         assert s.docs[0].caret == 4 && !s.quick.open
     }
 }
+
+test "a path in quotes" {
+    provide { ui.WindowHost } {
+        let s = with_text("one")
+        told(mut s, .Do(.Quick))
+        told(mut s, .QuickText("\"C:\\a b\\new.txt\""))
+        assert s.quick.items.any { i => i.path == "C:\\a b\\new.txt" && i.source == .Typed }
+    }
+}

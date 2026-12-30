@@ -67,7 +67,9 @@ pub fn fit_of(name: str, want: str) -> Option<i64> {
 
 /// Fills the list with whatever fits what was typed.
 fn App.sift(mut s: App) {
-    let want = s.quick.text.trim()
+    // No name has a quote in it, but "Copy as path" puts them around.
+    let plain = s.quick.text.replace("\"", "")
+    let want = plain.trim()
     let items: Vec<Item> = []
     if want.starts_with(":") {
         let colon = std.bytes.find_byte(want, 1, want.len(), ':')
