@@ -160,3 +160,17 @@ test "the next match of nothing asks what to find" {
         assert s.find.open
     }
 }
+
+test "replacing everything has no limit" {
+    provide { ui.WindowHost } {
+        let all = ""
+        for _ in 0..100_050u64 { all.push("a ") }
+        let s = with_text(all)
+        told(mut s, .Do(.Replace))
+        told(mut s, .FindText("a"))
+        told(mut s, .WithText("b"))
+        told(mut s, .Do(.ReplaceAll))
+        assert s.note == "Replaced 100,050"
+        assert s.docs[0].find("a", 0, s.docs[0].text.len(), true) is .None
+    }
+}

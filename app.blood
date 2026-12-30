@@ -756,12 +756,11 @@ fn App.perform(mut s: App, mut m: Meter, asked: Action, move cmds: ui.Cmds<Msg>)
             s.find_step(mut m, false)
         }
         .ReplaceAll => if ready {
-            s.look_for()
-            let n = s.find.places.len()
+            let places = s.docs[i].find_all(s.find.text, s.find.exact, 0xFFFF_FFFF_FFFF)
+            let n = places.len()
             let size = s.find.text.len()
-            let places = std.mem.take(mut s.find.places)
             s.docs[i].replace_all(places, size, s.find.with)
-            s.say_so(if n == 0 { "Nothing to replace" } else { "Replaced $n" })
+            s.say_so(if n == 0 { "Nothing to replace" } else { "Replaced ${grouped(n)}" })
             s.find.about = About {}
             s.edited(mut m)
         }
