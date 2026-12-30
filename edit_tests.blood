@@ -376,3 +376,18 @@ test "copying lines below" {
     s.take_back()
     assert look(s) == "^a\nb\n|c"
 }
+
+test "deleting lines" {
+    let d = doc("one\ntw|o\nthree", "a.txt")
+    d.delete_lines()
+    assert look(d) == "one\nth|ree"
+    d.delete_lines()
+    assert look(d) == "on|e"
+    d.delete_lines()
+    assert look(d) == "|"
+    d.delete_lines()
+    assert look(d) == "|"
+    let s = doc("^a\nb\n|c", "a.txt")
+    s.delete_lines()
+    assert look(s) == "|c"
+}

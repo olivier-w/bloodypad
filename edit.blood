@@ -428,6 +428,20 @@ pub fn Doc.duplicate(mut d: Doc) {
     d.anchor = anchor
 }
 
+/// Takes the selected lines away and keeps to the column.
+pub fn Doc.delete_lines(mut d: Doc) {
+    let (first, last) = d.whole_lines()
+    let col = d.caret - d.text.start(d.text.line_at(d.caret))
+    let from = d.text.start(first)
+    let to = d.text.start(last + 1)
+    // The last line has no line break of its own, so the one before it goes.
+    if to == d.text.end(last) && from > 0 { from = d.text.end(first - 1) }
+    d.change(from, to, [], false)
+    let line = std.num.min(first, d.text.lines() - 1)
+    let at = d.snap(std.num.min(d.text.start(line) + col, d.text.end(line)))
+    d.go(at, false)
+}
+
 /// Moves the selected lines up or down past their neighbor.
 pub fn Doc.shift_lines(mut d: Doc, down: bool) {
     let (first, last) = d.whole_lines()
