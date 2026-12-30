@@ -240,3 +240,13 @@ test "numbered lines" {
     assert cut.line_numbered(1) == 0 && cut.line_numbered(2) == 5 && cut.line_numbered(3) == 6
     assert cut.number(5) == 2
 }
+
+test "undo comes back to what was saved" {
+    let d = doc("|", "a.txt")
+    d.insert("a", 1)
+    d.kept()
+    d.insert("b", 2)
+    assert look(d) == "ab|" && d.dirty()
+    d.take_back()
+    assert look(d) == "a|" && !d.dirty()
+}

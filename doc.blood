@@ -61,6 +61,13 @@ pub struct Doc {
     pub words_rev: u64 = 0xFFFF_FFFF
 }
 
+/// The text is now the same as the file. What is typed next is undone on its own.
+pub fn Doc.kept(mut d: Doc) {
+    d.saved = d.version
+    d.lossy = false
+    d.typed_ns = 0
+}
+
 pub fn Doc.dirty(d: Doc) -> bool { d.version != d.saved }
 pub fn Doc.from(d: Doc) -> u64 { std.num.min(d.caret, d.anchor) }
 pub fn Doc.to(d: Doc) -> u64 { std.num.max(d.caret, d.anchor) }

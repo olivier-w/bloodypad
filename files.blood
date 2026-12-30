@@ -84,8 +84,7 @@ pub fn write_doc(mut d: Doc, path: str) -> str needs { std.sys.Fs } {
     }
     let real = std.sys.Fs.resolve(path) catch { std.sys.IoError { .. } => path.clone() }
     std.sys.Fs.write_atomic(real, (out ?? []).view_of()) catch { e => { return "Not saved. ${why_not_written(e)}" } }
-    d.saved = d.version
-    d.lossy = false
+    d.kept()
     d.stamp = stamp_of(path)
     note
 }
