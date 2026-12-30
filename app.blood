@@ -482,6 +482,8 @@ fn App.follow_link(mut s: App, url: str) {
 
 /// Shows the file at `path`, in the tab that has it or a new one.
 pub fn App.open(mut s: App, path: str) {
+    // The question is about the page on screen, and that is about to change.
+    s.stay()
     for i in 0..s.docs.len() {
         if std.text.eq_ignore_ascii_case(s.docs[i].path, path) {
             if !s.docs[i].trouble.is_empty() { s.asks.push(.Load { path: path.clone(), id: s.docs[i].id }) }

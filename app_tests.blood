@@ -174,3 +174,14 @@ test "replacing everything has no limit" {
         assert s.docs[0].find("a", 0, s.docs[0].text.len(), true) is .None
     }
 }
+
+test "a file that arrives puts the question away" {
+    provide { ui.WindowHost } {
+        let s = with_text("one")
+        told(mut s, .Type("x"))
+        told(mut s, .Do(.Close))
+        assert s.sheet == .Close(1)
+        s.open("C:\\other.txt")
+        assert s.sheet == .None && s.tab == 1 && s.docs[0].dirty()
+    }
+}
