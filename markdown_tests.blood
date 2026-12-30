@@ -75,3 +75,9 @@ test "a row may end with a backslash" {
     assert cells_of("a|b\\") == [(0, 1), (2, 4)]
     assert cells_of("a\\|b|c") == [(0, 4), (5, 6)]
 }
+
+test "brackets in addresses" {
+    assert address_at("see https://a.b/x_(y) ok", 6) == .Some("https://a.b/x_(y)")
+    assert address_at("(https://a.b/x)", 6) == .Some("https://a.b/x")
+    assert address_at("(https://a.b/x_(y)).", 6) == .Some("https://a.b/x_(y)")
+}

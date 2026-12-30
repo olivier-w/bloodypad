@@ -199,7 +199,13 @@ fn url_len(line: [u8], at: u64) -> u64 {
     let rest = line.len() - std.num.min(at, line.len())
     let head: u64 = if rest > 8 && std.bytes.eq(line[at..at + 8], "https://") { 8 } else if rest > 7 && std.bytes.eq(line[at..at + 7], "http://") { 7 } else { return 0 }
     let end = at + head
-    while end < line.len() && line[end] > ' ' && line[end] != '<' && line[end] != '>' && line[end] != '"' && line[end] != ')' && line[end] != ']' && line[end] != '`' { end += 1 }
+    // A closing bracket is part of the address when the opening one is.
+    let open: u64 = 0
+    while end < line.len() && line[end] > ' ' && line[end] != '<' && line[end] != '>' && line[end] != '"' && line[end] != ']' && line[end] != '`' {
+        if line[end] == '(' { open += 1 }
+        if line[end] == ')' { if open == 0 { break }; open -= 1 }
+        end += 1
+    }
     while end > at + head && (line[end - 1] == '.' || line[end - 1] == ',' || line[end - 1] == ';' || line[end - 1] == ':' || line[end - 1] == '\'' || line[end - 1] == '!' || line[end - 1] == '?') { end -= 1 }
     if end == at + head { 0 } else { end - at }
 }
