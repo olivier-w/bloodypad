@@ -26,18 +26,24 @@ blood test
 
 | Keys | What they do |
 |---|---|
-| Ctrl+P, Ctrl+K | Open by name, or `:120` for a line |
+| Ctrl+P, Ctrl+K | Open by name, or `:120` for a line and `:120:8` for a column |
 | Ctrl+O, Ctrl+N, Ctrl+W | Open, new, close |
+| Ctrl+Shift+T | Open the last closed file again |
 | Ctrl+S, Ctrl+Shift+S | Save, save as |
 | Ctrl+F, Ctrl+H, F3 | Find, replace, next |
+| Alt+C | Match capitals, in the find bar |
 | Ctrl+G | Go to a line |
 | Ctrl+E | Formatted or source |
-| Ctrl+B, Ctrl+I | Bold, italic |
-| Alt+Up, Alt+Down | Move the line |
+| Ctrl+B, Ctrl+I, Ctrl+Shift+X | Bold, italic, struck through |
+| Ctrl+Enter | Tick the box on the line |
+| Alt+Up, Alt+Down | Move the lines |
+| Ctrl+D, Ctrl+Shift+K, Ctrl+L | Copy the lines below, delete them, select them |
+| Ctrl+Up, Ctrl+Down | Scroll by a line |
 | Alt+Z | Wrap lines |
 | Ctrl+Shift+L | Light or dark |
 | Ctrl+plus, minus, 0 | Size |
-| Ctrl+Tab | Next tab |
+| Ctrl+Tab, Ctrl+Page Down | Next tab |
+| Ctrl+1 to Ctrl+9 | A tab by its place; 9 is the last |
 | Ctrl+click | Follow a link |
 
 ## Where things are
@@ -52,7 +58,7 @@ blood test
 | `window.c` | What Blood's `ui` has no call for: the frameless window, dropped files, one instance |
 | `tools.blood` | `--capture OUT.png` draws a frame without a window |
 
-Theme, size, wrapping and recent files are kept in `%LOCALAPPDATA%\Bloodypad\state.txt`.
+Theme, zoom, wrapping, the size of the window and recent files are kept in `%LOCALAPPDATA%\Bloodypad\state.txt`.
 
 ## License
 
