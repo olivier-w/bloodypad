@@ -53,9 +53,11 @@ pub fn fit_of(name: str, want: str) -> Option<i64> {
     let j: u64 = 0
     let run: i64 = 0
     for i in 0..name.len() {
+        while j < want.len() && want.byte(j) == ' ' { j += 1 }
         if j == want.len() { break }
         let hit = std.text.ascii_lower(name.byte(i)) == std.text.ascii_lower(want.byte(j))
         if !hit { run = 0; continue }
+        // A letter after a space may start a new word.
         let start = i == 0 || !std.text.is_ascii_alnum(name.byte(i - 1)) || (std.text.is_ascii_upper(name.byte(i)) && !std.text.is_ascii_upper(name.byte(i - 1)))
         run += 1
         score += 10 + run * 6 + (if start { 14i64 } else { 0 }) - (if i == j { 0i64 } else { 1 })

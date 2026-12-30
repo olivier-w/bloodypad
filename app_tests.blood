@@ -442,3 +442,9 @@ test "whole words fit best" {
     assert best > inside && inside > spread && spread > 0
     assert fit_of("main.blood", "mainz") is .None
 }
+
+test "spaces between letters" {
+    assert fit_of("notes.md", "no md") is .Some(_)
+    assert fit_of("my notes.md", "my no") is .Some(_)
+    assert fit_of("notes.md", "no x") is .None
+}
