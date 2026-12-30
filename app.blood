@@ -1,0 +1,803 @@
+/// Everything the window knows, and what each action does to it.
+namespace bloodypad
+
+const STRIP: f32 = 40.0
+const FOOT: f32 = 28.0
+/// The room that minimize, maximize and close take in the title strip.
+const BUTTONS: f32 = 138.0
+
+@derive(Copy, Eq)
+pub enum Action {
+    New, Open, Save, SaveAs, Close, Shut, NextTab, PrevTab, Quick, GoLine, Find, Replace, FindNext, FindPrev, ReplaceOne, ReplaceAll, MatchCase
+    Dismiss, Undo, Redo, Cut, Copy, Paste, SelectAll, Bold, Italic, Dress, Wrap, Breaks, ZoomIn, ZoomOut, ZoomReset, Theme, Reveal, Minimize, Maximize
+    SaveIt, DropIt
+}
+
+@derive(Copy, Eq)
+pub enum Way { Left, Right, WordLeft, WordRight, Home, End, Up, Down, PageUp, PageDown, Top, Bottom }
+
+pub enum Msg {
+    Type(str)
+    Compose { text: str }
+    Press { x: f32, y: f32, clicks: u32, extend: bool, follow: bool }
+    Drag { x: f32, y: f32 }
+    Release
+    Over(bool)
+    Wheel { dx: f32, dy: f32, precise: bool, zoom: bool }
+    Go { way: Way, extend: bool }
+    Erase { forward: bool, word: bool }
+    Enter
+    Indent { out: bool }
+    Shift { down: bool }
+    Do(Action)
+    Tab(u64)
+    CloseTab(u64)
+    FindText(str)
+    WithText(str)
+    QuickText(str)
+    QuickMove(i64)
+    QuickPick(u64)
+    QuickOpen(u64)
+    OpenPath(str)
+    ScrollTo(f32)
+    ScrollEnd
+}
+
+/// Things only the window loop can do.
+pub enum Ask {
+    Load { path: str, id: u64 }
+    Peek(str)
+    List(str)
+    Pick
+    /// Saves a document, asking where when it has no place yet or `again` is set, and closes it when `shut` is.
+    Save { id: u64, again: bool, shut: bool }
+    Clip(str)
+    Paste
+    Browse(str)
+    Reveal(str)
+    Remember
+    Minimize
+    Maximize
+    Quit
+}
+
+/// What the "unsaved changes" sheet is about.
+@derive(Copy, Eq)
+pub enum Sheet { None, Close(u64), Quit }
+
+/// A version of a document.
+@derive(Copy, Eq)
+pub struct About { pub id: u64 = 0, pub rev: u64 = 0 }
+
+@derive(Copy)
+pub struct Back { pub caret: u64 = 0, pub top: u64 = 0, pub off: f32 = 0.0 }
+
+@derive(Copy, Eq)
+pub struct Was { pub id: u64 = 0, pub caret: u64 = 0, pub rev: u64 = 0 }
+
+pub struct Finder {
+    pub open: bool = false
+    pub replacing: bool = false
+    pub text: str = ""
+    pub with: str = ""
+    pub exact: bool = false
+    pub places: Vec<u64> = []
+    /// Which document and version `places` is about.
+    pub about: About = About {}
+    pub slide: Spring = Spring {}
+    pub tall: Spring = Spring {}
+}
+
+@derive(Copy, Eq)
+pub enum Source { Tab(u64), Recent, Folder, Typed, Browse, Line(u64) }
+
+pub struct Item {
+    pub path: str
+    pub name: str
+    pub place: str
+    pub source: Source
+    pub score: i64 = 0
+}
+
+pub struct Quick {
+    pub open: bool = false
+    pub text: str = ""
+    pub items: Vec<Item> = []
+    pub pick: u64 = 0
+    pub first: u64 = 0
+    pub slide: Spring = Spring {}
+    pub tall: Spring = Spring {}
+    pub bar: Spring = Spring {}
+    /// Files next to the one being looked at.
+    pub folder: str = ""
+    pub names: Vec<str> = []
+    /// The file under the pick, shown on the page behind.
+    pub peek: Option<Doc> = .None
+    /// Where the caret was before going to a line was tried out.
+    pub back: Back = Back {}
+}
+
+pub struct TabMark {
+    pub id: u64
+    pub x: Spring
+    pub w: Spring
+    /// 1 while there is something to save.
+    pub drop: Spring
+    /// Seconds since a save, for the drop that falls.
+    pub fell: f32 = 9.0
+}
+
+pub struct App {
+    pub docs: Vec<Doc> = []
+    pub tab: u64 = 0
+    pub next_id: u64 = 2
+    pub marks: Vec<TabMark> = []
+    pub page: Page = Page {}
+    /// What should get the keyboard once it is on screen; a panel that just opened isn't yet.
+    pub keys: Option<ui.Id> = .None
+    /// Jobs that the workers have not answered yet.
+    pub due: u64 = 0
+    pub meter: Meter = Meter { host: 0 }
+    pub w: f32 = 1100.0
+    pub h: f32 = 760.0
+    pub maximized: bool = false
+    pub active: bool = true
+    /// None follows Windows.
+    /// Dark or light, or none to go with Windows.
+    pub theme: Option<bool> = .Some(true)
+    pub system_dark: bool = false
+    pub shade: Spring = Spring {}
+    pub find: Finder = Finder {}
+    pub quick: Quick = Quick {}
+    pub sheet: Sheet = .None
+    pub sheet_in: Spring = Spring {}
+    pub note: str = ""
+    pub note_age: f32 = 99.0
+    pub note_in: Spring = Spring {}
+    pub recents: Vec<str> = []
+    pub asks: Vec<Ask> = []
+    pub composing: str = ""
+    /// The mouse button is down on the text: 1 selects by character, 2 by word, 3 by line.
+    pub grip: u32 = 0
+    pub grip_from: u64 = 0
+    pub grip_to: u64 = 0
+    pub mouse_x: f32 = 0.0
+    pub mouse_y: f32 = 0.0
+    pub over: bool = false
+    pub scrolling: bool = false
+    /// Scrolling still to come.
+    pub glide: f32 = 0.0
+    /// 0 as a page appears, 1 when it is there.
+    pub arrive: Spring = Spring { x: 1.0, to: 1.0 }
+    /// The caret trails behind its true place by this much.
+    pub lag_x: f32 = 0.0
+    pub lag_y: f32 = 0.0
+    pub caret_at: Option<Spot> = .None
+    pub caret_was: Was = Was {}
+    /// Seconds since the caret last did something.
+    pub calm: f32 = 0.0
+    pub bar_seen: f32 = 9.0
+    /// Files are being held over the window.
+    pub drag: bool = false
+    pub pool: Spring = Spring {}
+    pub clock: f32 = 0.0
+    pub now_ns: u64 = 1
+    /// For each face, how far under the middle of its box the baseline is, per point of size.
+    pub sits: Vec<(u8, f32)> = []
+    /// The numbers of the first line on screen and of the caret's, when long lines were cut up.
+    pub first_number: u64 = 1
+    pub caret_number: u64 = 1
+    pub stale: bool = true
+}
+
+/// The app with one empty page.
+pub fn fresh_app() -> App {
+    let s = App {}
+    s.docs.push(Doc { id: 1 })
+    s
+}
+
+pub fn App.dark(s: App) -> bool { s.theme ?? s.system_dark }
+
+pub fn App.tab_of(s: App, id: u64) -> Option<u64> { s.docs.find_index { d => d.id == id } }
+
+/// The document whose tab the quick switcher points at, when it is not the open one.
+fn App.behind(s: App) -> u64 {
+    if s.quick.open && s.quick.pick < s.quick.items.len() {
+        if s.quick.items[s.quick.pick].source is .Tab(id) { return s.tab_of(id) ?? s.tab }
+    }
+    s.tab
+}
+
+/// Lays out whatever the page shows now.
+pub fn App.refresh(mut s: App, mut m: Meter) needs { ui.WindowHost } {
+    let vh = std.f32.max(40.0, s.h - STRIP - FOOT)
+    let i = s.behind()
+    if s.peeking() {
+        let .Some(d) = std.mem.take(mut s.quick.peek) else { return }
+        s.page.raw = NO_LINE
+        s.page.frame(d, mut m, s.w, vh)
+        s.page.fill(mut d, mut m)
+        s.quick.peek = .Some(move d)
+    } else {
+        if s.grip == 0 { s.page.raw = if i == s.tab && s.docs[i].touched { s.docs[i].text.line_at(s.docs[i].caret) } else { NO_LINE } }
+        s.page.frame(s.docs[i], mut m, s.w, vh)
+        s.page.fill(mut s.docs[i], mut m)
+    }
+    s.stale = false
+    if s.sits.is_empty() {
+        for face in [PROSE, PROSE_BOLD, MONO, MONO_BOLD, MONO_ITALIC, TITLE] {
+            let f = m.size_of(face, 100.0)
+            s.sits.push((face, (f.ascent - f.descent) / 200.0))
+        }
+    }
+    if !s.peeking() && s.docs[i].text.pieces > 0 {
+        s.first_number = s.page.first_number(s.docs[i])
+        let caret = s.docs[i].text.line_at(s.docs[i].caret)
+        s.caret_number = if s.docs[i].text.lines() < 200_000 { s.docs[i].number(caret) } else { caret + 1 }
+    }
+    s.follow_caret()
+    s.look_for()
+}
+
+/// True while the page shows a file that is not open.
+pub fn App.peeking(s: App) -> bool {
+    if !s.quick.open || s.quick.pick >= s.quick.items.len() { return false }
+    match s.quick.peek { .Some(d) => d.path == s.quick.items[s.quick.pick].path, .None => false }
+}
+
+/// Notices that the caret moved, and lets the drawn one travel there instead of jumping.
+fn App.follow_caret(mut s: App) {
+    let d = s.docs[s.tab]
+    let was = s.caret_was
+    let now = Was { id: d.id, caret: d.caret, rev: d.rev }
+    let spot = if s.behind() == s.tab && !s.peeking() { s.page.spot(d, d.caret) } else { Option<Spot>.None }
+    if now != was {
+        s.calm = 0.0
+        if s.caret_at is .Some(old) && spot is .Some(new) && was.id == now.id {
+            let dx = old.x - new.x
+            let dy = old.y - new.y
+            if std.f32.abs(dy) < 160.0 && std.f32.abs(dx) < 900.0 { s.lag_x += dx; s.lag_y += dy } else { s.lag_x = 0.0; s.lag_y = 0.0 }
+        } else { s.lag_x = 0.0; s.lag_y = 0.0 }
+        s.caret_was = now
+    }
+    s.caret_at = spot
+}
+
+/// Finds every match again when the text or the words looked for have changed.
+fn App.look_for(mut s: App) {
+    if !s.find.open { return }
+    let d = s.docs[s.tab]
+    let about = About { id: d.id, rev: d.rev }
+    if s.find.about == about { return }
+    s.find.about = about
+    s.find.places = d.find_all(s.find.text, s.find.exact, 100_000)
+}
+
+pub fn App.say_so(mut s: App, note: str) {
+    s.note = note.clone()
+    s.note_age = 0.0
+    s.note_in.to = 1.0
+}
+
+pub fn page_id() -> ui.Id { ui.key("root").child("page") }
+
+// Time
+
+/// Moves everything that is moving. True while there is more to come.
+pub fn App.tick(mut s: App, dt: f32, mut m: Meter) -> bool needs { ui.WindowHost } {
+    let busy = false
+    s.shade.to = if s.dark() { 1.0 } else { 0.0 }
+    if s.shade.step(dt, 14.0) { busy = true }
+    if s.arrive.step(dt, 22.0) { busy = true }
+    s.find.slide.to = if s.find.open { 1.0 } else { 0.0 }
+    s.find.tall.to = if s.find.replacing { 1.0 } else { 0.0 }
+    if s.find.slide.step(dt, 26.0, 0.12) { busy = true }
+    if s.find.tall.step(dt, 26.0, 0.1) { busy = true }
+    s.quick.slide.to = if s.quick.open { 1.0 } else { 0.0 }
+    s.quick.tall.to = shown_items(s.quick.items.len())
+    s.quick.bar.to = s.quick.pick.to_f32() - s.quick.first.to_f32()
+    if s.quick.slide.step(dt, 28.0, 0.1) { busy = true }
+    if s.quick.tall.step(dt, 30.0) { busy = true }
+    if s.quick.bar.step(dt, 40.0) { busy = true }
+    s.sheet_in.to = if s.sheet == .None { 0.0 } else { 1.0 }
+    if s.sheet_in.step(dt, 26.0, 0.15) { busy = true }
+    if s.note_in.to > 0.0 {
+        s.note_age += dt
+        if s.note_age > 2.6 { s.note_in.to = 0.0 }
+        busy = true
+    }
+    if s.note_in.step(dt, 20.0, 0.15) { busy = true }
+    s.pool.to = if s.drag { 0.28 } else { 0.0 }
+    if s.pool.step(dt, if s.drag { 7.0 } else { 9.0 }) { busy = true }
+    if s.pool.x > 0.0 || s.drag { s.clock += dt; busy = true }
+    if s.tick_tabs(dt) { busy = true }
+
+    if s.glide != 0.0 {
+        let part = s.glide * (1.0 - std.f32.exp(-dt * 19.0))
+        if std.f32.abs(s.glide - part) < 0.4 { part = s.glide }
+        s.glide -= part
+        s.shift(mut m, part)
+        busy = true
+    }
+    if s.grip > 0 && (s.mouse_y < 0.0 || s.mouse_y > s.page.vh) {
+        let past = if s.mouse_y < 0.0 { s.mouse_y } else { s.mouse_y - s.page.vh }
+        s.shift(mut m, std.f32.clamp(past, -90.0, 90.0) * 14.0 * dt)
+        s.refresh(mut m)
+        s.reach()
+        busy = true
+    }
+    if s.bar_seen < 1.6 { s.bar_seen += dt; busy = true }
+    if s.lag_x != 0.0 || s.lag_y != 0.0 {
+        let keep = std.f32.exp(-dt * 34.0)
+        s.lag_x *= keep
+        s.lag_y *= keep
+        if std.f32.abs(s.lag_x) + std.f32.abs(s.lag_y) < 0.3 { s.lag_x = 0.0; s.lag_y = 0.0 }
+        busy = true
+    }
+    s.calm += dt
+    busy
+}
+
+/// The caret's pulse runs while the window is in use, and rests after a while so as not to keep the computer awake.
+pub fn App.beating(s: App) -> bool { s.active && s.calm < 14.0 && s.caret_at.is_some() && !s.quick.open && s.sheet == .None }
+
+/// How strongly the caret shows, 0 to 1: two quick beats and a rest, like a heart.
+pub fn App.pulse(s: App) -> f32 {
+    if !s.beating() { return 1.0 }
+    if s.calm < 0.45 { return 1.0 }
+    let p = (s.calm - 0.45) % 1.15
+    let beat = std.f32.max(std.f32.max(bump(p, 0.11), bump(p - 0.27, 0.10) * 0.85), bump(p - 1.15, 0.11))
+    0.22 + 0.78 * beat
+}
+
+fn bump(x: f32, wide: f32) -> f32 { std.f32.exp(-(x / wide) * (x / wide)) }
+
+fn App.shift(mut s: App, mut m: Meter, dy: f32) needs { ui.WindowHost } {
+    if s.peeking() {
+        let .Some(d) = std.mem.take(mut s.quick.peek) else { return }
+        s.page.scroll(mut d, mut m, dy)
+        s.quick.peek = .Some(move d)
+    } else {
+        let i = s.behind()
+        s.page.scroll(mut s.docs[i], mut m, dy)
+    }
+    s.stale = true
+    s.bar_seen = 0.0
+}
+
+pub fn App.tab_width(s: App) -> f32 {
+    let room = s.w - BUTTONS - 44.0 - 40.0 - 44.0 - 70.0
+    std.f32.clamp(room / s.docs.len().to_f32(), 46.0, 196.0)
+}
+
+fn App.tick_tabs(mut s: App, dt: f32) -> bool {
+    let wide = s.tab_width()
+    let busy = false
+    let marks = std.mem.take(mut s.marks)
+    let next: Vec<TabMark> = []
+    for i in 0..s.docs.len() {
+        let id = s.docs[i].id
+        let x = 44.0 + wide * i.to_f32()
+        let k = marks.find_index { t => t.id == id }
+        let t = TabMark { id, x: Spring { x, to: x }, w: Spring { x: if marks.is_empty() { wide } else { wide * 0.55 }, to: wide }, drop: Spring {} }
+        if k is .Some(j) { t = TabMark { id, x: marks[j].x, w: marks[j].w, drop: marks[j].drop, fell: marks[j].fell } }
+        t.x.to = x
+        t.w.to = wide
+        t.drop.to = if s.docs[i].dirty() { 1.0 } else { 0.0 }
+        if t.x.step(dt, 26.0) { busy = true }
+        if t.w.step(dt, 26.0) { busy = true }
+        if t.drop.step(dt, 24.0, 0.35) { busy = true }
+        if t.fell < 1.1 { t.fell += dt; busy = true }
+        next.push(move t)
+    }
+    s.marks = move next
+    busy
+}
+
+// Actions
+
+fn App.edited(mut s: App, mut m: Meter) needs { ui.WindowHost } {
+    s.composing = ""
+    s.glide = 0.0
+    s.refresh(mut m)
+    s.show_caret(mut m)
+}
+
+/// Brings the caret back on screen, smoothly when it is near.
+fn App.show_caret(mut s: App, mut m: Meter) needs { ui.WindowHost } {
+    let i = s.tab
+    s.refresh(mut m)
+    let dy = s.page.toward_caret(mut s.docs[i], mut m)
+    s.glide = dy
+    s.refresh(mut m)
+}
+
+fn App.reach(mut s: App) {
+    let i = s.tab
+    let at = s.page.hit(s.docs[i], s.mouse_x, s.mouse_y)
+    if s.grip == 1 { s.docs[i].go(at, true); return }
+    // Whole words or lines, always keeping the ones the drag began with.
+    let (a, b) = if s.grip == 2 { s.docs[i].word_at(at) } else {
+        let line = s.docs[i].text.line_at(at)
+        (s.docs[i].text.start(line), s.docs[i].text.start(line + 1))
+    }
+    if a < s.grip_from { s.docs[i].anchor = s.grip_to; s.docs[i].caret = a } else { s.docs[i].anchor = s.grip_from; s.docs[i].caret = std.num.max(b, s.grip_to) }
+}
+
+fn App.press(mut s: App, mut m: Meter, x: f32, y: f32, times: u32, extend: bool, follow: bool) needs { ui.WindowHost } {
+    let i = s.tab
+    if s.peeking() || s.behind() != i { return }
+    let at = s.page.hit(s.docs[i], x, y)
+    let line = s.docs[i].text.line_at(at)
+    if s.page.index_of(line) is .Some(k) {
+        let within = x - s.page.x
+        let box_x = s.page.lines[k].lead
+        if s.page.lines[k].extra is .Task { .. } && line != s.page.raw && within >= box_x - 4.0 && within < box_x + 20.0 * s.page.zoom {
+            s.docs[i].tick_box(line)
+            s.refresh(mut m)
+            return
+        }
+    }
+    if follow && s.docs[i].dressed {
+        let start = s.docs[i].text.start(line)
+        if address_at(s.docs[i].line_text(line), at - start) is .Some(url) { s.follow_link(url); return }
+    }
+    s.mouse_x = x
+    s.mouse_y = y
+    s.glide = 0.0
+    s.docs[i].touched = true
+    s.grip = if x < s.page.gutter && times == 1 { 3 } else { std.num.min(times, 3u32) }
+    if s.grip == 1 {
+        s.docs[i].go(at, extend)
+        s.grip_from = s.docs[i].anchor
+        s.grip_to = s.grip_from
+    } else {
+        let (a, b) = if s.grip == 2 { s.docs[i].word_at(at) } else { (s.docs[i].text.start(line), s.docs[i].text.start(line + 1)) }
+        s.grip_from = a
+        s.grip_to = b
+        s.docs[i].anchor = a
+        s.docs[i].caret = b
+        s.docs[i].aim = .None
+    }
+    s.refresh(mut m)
+}
+
+/// Opens a link from the text: a page in the browser, or a file beside this one.
+fn App.follow_link(mut s: App, url: str) {
+    if url.starts_with("http://") || url.starts_with("https://") || url.starts_with("mailto:") { s.asks.push(.Browse(url.clone())); return }
+    if url.starts_with("#") || url.contains("://") || s.docs[s.tab].path.is_empty() { return }
+    let end: u64 = 0
+    while end < url.len() && url.byte(end) != '#' { end += 1 }
+    let part = url[0..end].clone().replace("%20", " ").replace("/", "\\")
+    let path = if part.len() > 1 && part.byte(1) == ':' { part.clone() } else { "${folder_of(s.docs[s.tab].path)}\\$part" }
+    s.open(std.path.normalize_in(.Windows, path))
+}
+
+/// Shows the file at `path`, in the tab that has it or a new one.
+pub fn App.open(mut s: App, path: str) {
+    for i in 0..s.docs.len() {
+        if std.text.eq_ignore_ascii_case(s.docs[i].path, path) { s.show(i); return }
+    }
+    let id = s.next_id
+    s.next_id += 1
+    let d = Doc { id, loading: true }
+    d.named(path)
+    if s.docs[s.tab].blank() && !s.docs[s.tab].loading {
+        s.docs[s.tab] = move d
+        s.show(s.tab)
+    } else {
+        s.docs.push(move d)
+        s.show(s.docs.len() - 1)
+    }
+    s.asks.push(.Load { path: path.clone(), id })
+}
+
+/// Brings tab `i` to the front.
+pub fn App.show(mut s: App, i: u64) {
+    if s.tab != i || s.docs[i].loading { s.arrive = Spring { x: 0.0, to: 1.0 } }
+    s.tab = i
+    s.glide = 0.0
+    s.grip = 0
+    s.composing = ""
+    s.stale = true
+    s.calm = 0.0
+    s.find.about = About {}
+}
+
+pub fn App.remember(mut s: App, path: str) {
+    s.recents.retain { r => !std.text.eq_ignore_ascii_case(r, path) }
+    let next: Vec<str> = [path.clone()]
+    for r in s.recents { if next.len() < 40 { next.push(r.clone()) } }
+    s.recents = move next
+    s.asks.push(.Remember)
+}
+
+/// Closes a tab, unless it has changes nobody decided about.
+pub fn App.close(mut s: App, id: u64, sure: bool) {
+    let .Some(i) = s.tab_of(id) else { return }
+    if !sure && s.docs[i].dirty() {
+        s.show(i)
+        s.sheet = .Close(id)
+        return
+    }
+    if s.docs.len() == 1 {
+        if s.docs[0].blank() { s.asks.push(.Quit); return }
+        s.docs[0] = Doc { id: s.next_id }
+        s.next_id += 1
+        s.show(0)
+        s.arrive = Spring { x: 0.0, to: 1.0 }
+        return
+    }
+    let _ = s.docs.try_remove(i)
+    let now = s.tab
+    if now > i || now == s.docs.len() { now -= 1 }
+    let same = s.tab != i
+    s.tab = now
+    if same { s.stale = true } else { s.arrive = Spring { x: 0.0, to: 1.0 }; s.show(now) }
+}
+
+/// Closes the window, stopping at the first document with changes nobody decided about.
+pub fn App.quit(mut s: App) {
+    for i in 0..s.docs.len() {
+        if s.docs[i].dirty() { s.show(i); s.sheet = .Quit; return }
+    }
+    s.asks.push(.Remember)
+    s.asks.push(.Quit)
+}
+
+fn App.zoom(mut s: App, to: f32) {
+    let z = std.f32.clamp(std.f32.round(to * 10.0) / 10.0, 0.6, 3.0)
+    if z == s.page.zoom { return }
+    s.page.zoom = z
+    s.stale = true
+    s.say_so("${(z * 100.0 + 0.5).to_u64()}%")
+    s.asks.push(.Remember)
+}
+
+/// Selects the match after the caret, or before it.
+fn App.find_step(mut s: App, mut m: Meter, back: bool) needs { ui.WindowHost } {
+    s.look_for()
+    let n = s.find.places.len()
+    if n == 0 { return }
+    let i = s.tab
+    let at = if back { s.docs[i].from() } else { s.docs[i].to() }
+    let k: u64 = 0
+    while k < n && s.find.places[k] < at { k += 1 }
+    if back { k = if k == 0 { n - 1 } else { k - 1 } } else if k == n { k = 0 }
+    s.select_match(mut m, k)
+}
+
+fn App.select_match(mut s: App, mut m: Meter, k: u64) needs { ui.WindowHost } {
+    let i = s.tab
+    s.docs[i].anchor = s.find.places[k]
+    s.docs[i].caret = s.find.places[k] + s.find.text.len()
+    s.docs[i].aim = .None
+    s.show_caret(mut m)
+}
+
+/// Which match is selected, counting from 1; 0 when none is.
+pub fn App.match_at(s: App) -> u64 {
+    let d = s.docs[s.tab]
+    if d.to() - d.from() != s.find.text.len() || s.find.text.is_empty() { return 0 }
+    let low: u64 = 0
+    let high = s.find.places.len()
+    while low < high {
+        let mid = (low + high) / 2
+        if s.find.places[mid] < d.from() { low = mid + 1 } else { high = mid }
+    }
+    if low < s.find.places.len() && s.find.places[low] == d.from() { low + 1 } else { 0 }
+}
+
+pub fn act(mut s: App, mut m: Meter, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> needs { ui.WindowHost } {
+    let i = s.tab
+    let ready = !s.docs[i].loading && s.docs[i].trouble.is_empty()
+    match msg {
+        // Letters typed so fast after Ctrl+P that the field didn't have the keyboard yet.
+        .Type(text) => if s.quick.open { s.quick.text.push(text); s.quick.pick = 0; s.quick.first = 0; s.sift(); s.look_behind(mut m) } else if ready { s.docs[i].insert(text, s.now_ns); s.edited(mut m) }
+        .Compose { text } => { s.composing = move text; s.calm = 0.0 }
+        .Press { x, y, clicks, extend, follow } => {
+            s.keys = .Some(page_id()); cmds.focus(page_id())
+            if ready { s.press(mut m, x, y, clicks, extend, follow) }
+        }
+        .Drag { x, y } => if s.grip > 0 {
+            s.mouse_x = x
+            s.mouse_y = y
+            s.reach()
+            s.refresh(mut m)
+        }
+        .Release => { s.grip = 0; s.stale = true }
+        .Over(on) => { s.over = on }
+        .Wheel { dx, dy, precise, zoom } => {
+            if zoom { if dy != 0.0 { s.zoom(s.page.zoom + (if dy < 0.0 { 0.1 } else { -0.1 })) } }
+            else {
+                if !s.page.wrap && dx != 0.0 { s.docs[i].side = std.f32.max(0.0, s.docs[i].side + dx); s.stale = true }
+                if precise { s.glide = 0.0; s.shift(mut m, dy) } else { s.glide += dy * 1.15 }
+                s.bar_seen = 0.0
+            }
+        }
+        .Go { way, extend } => if ready { s.go(mut m, way, extend) }
+        .Erase { forward, word } => if ready { s.docs[i].erase(forward, word); s.edited(mut m) }
+        .Enter => if ready { s.docs[i].new_line(); s.edited(mut m) }
+        .Indent { out } => if ready { s.docs[i].indent(out); s.edited(mut m) }
+        .Shift { down } => if ready { s.docs[i].shift_lines(down); s.edited(mut m) }
+        .Tab(id) => { if s.tab_of(id) is .Some(k) { s.show(k) }; s.keys = .Some(page_id()); cmds.focus(page_id()) }
+        .CloseTab(id) => { s.close(id, false); s.keys = .Some(page_id()); cmds.focus(page_id()) }
+        .FindText(text) => {
+            s.find.text = move text
+            s.find.about = About {}
+            s.look_for()
+            // Go to the first match from where the search began.
+            let from = s.docs[i].from()
+            let k: u64 = 0
+            while k < s.find.places.len() && s.find.places[k] < from { k += 1 }
+            if k == s.find.places.len() { k = 0 }
+            if s.find.places.is_empty() { s.docs[i].go(from, false); s.stale = true } else { s.select_match(mut m, k) }
+        }
+        .WithText(text) => { s.find.with = move text }
+        .QuickText(text) => { s.quick.text = move text; s.quick.pick = 0; s.quick.first = 0; s.sift(); s.look_behind(mut m) }
+        .QuickMove(by) => {
+            let n = s.quick.items.len()
+            if n > 0 {
+                s.quick.pick = if by < 0 { if s.quick.pick == 0 { n - 1 } else { s.quick.pick - 1 } } else if s.quick.pick + 1 >= n { 0 } else { s.quick.pick + 1 }
+                if s.quick.pick < s.quick.first { s.quick.first = s.quick.pick }
+                if s.quick.pick >= s.quick.first + MOST_ITEMS { s.quick.first = s.quick.pick + 1 - MOST_ITEMS }
+                s.look_behind(mut m)
+            }
+        }
+        .QuickPick(k) => if s.quick.pick != k { s.quick.pick = k; s.look_behind(mut m) }
+        .QuickOpen(k) => { s.quick.pick = k; s.choose(mut m); s.keys = .Some(page_id()); cmds.focus(page_id()) }
+        .OpenPath(path) => { s.open(path); s.keys = .Some(page_id()); cmds.focus(page_id()) }
+        .ScrollTo(part) => {
+            let n = s.docs[i].text.lines()
+            let at = clamp01(part) * n.to_f32()
+            s.glide = 0.0
+            s.scrolling = true
+            s.docs[i].top = std.num.min(at.to_u64(), n - 1)
+            s.docs[i].off = 0.0
+            s.stale = true
+            s.bar_seen = 0.0
+        }
+        .ScrollEnd => { s.scrolling = false }
+        .Do(a) => cmds = s.perform(mut m, a, move cmds)
+    }
+    cmds
+}
+
+fn App.go(mut s: App, mut m: Meter, way: Way, extend: bool) needs { ui.WindowHost } {
+    let i = s.tab
+    let from = s.docs[i].from()
+    let to = s.docs[i].to()
+    let caret = s.docs[i].caret
+    let picked = from != to && !extend
+    s.docs[i].touched = true
+    match way {
+        .Left => { let at = if picked { from } else { s.docs[i].beside(caret, false) }; s.docs[i].go(at, extend) }
+        .Right => { let at = if picked { to } else { s.docs[i].beside(caret, true) }; s.docs[i].go(at, extend) }
+        .WordLeft => { let at = s.docs[i].prev_word(caret); s.docs[i].go(at, extend) }
+        .WordRight => { let at = s.docs[i].next_word(caret); s.docs[i].go(at, extend) }
+        .Home | .End => { let at = s.page.row_edge(mut s.docs[i], mut m, way == .End); s.docs[i].go(at, extend) }
+        .Up => s.page.move_rows(mut s.docs[i], mut m, -1, extend)
+        .Down => s.page.move_rows(mut s.docs[i], mut m, 1, extend)
+        .PageUp | .PageDown => {
+            let step = s.page.vh * 0.85
+            let rows = std.num.max(1i64, (step / (prose_size(s.page.zoom) * 1.6)).to_i64())
+            let dy = if way == .PageUp { -step } else { step }
+            s.shift(mut m, dy)
+            s.page.move_rows(mut s.docs[i], mut m, if way == .PageUp { -rows } else { rows }, extend)
+            s.refresh(mut m)
+        }
+        .Top => s.docs[i].go(0, extend)
+        .Bottom => { let n = s.docs[i].text.len(); s.docs[i].go(n, extend) }
+    }
+    s.calm = 0.0
+    s.show_caret(mut m)
+}
+
+fn App.selected(s: App) -> str {
+    let d = s.docs[s.tab]
+    std.text.from_utf8_lossy(d.text.take(d.from(), d.to()).view_of())
+}
+
+fn App.perform(mut s: App, mut m: Meter, a: Action, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> needs { ui.WindowHost } {
+    let i = s.tab
+    let ready = !s.docs[i].loading && s.docs[i].trouble.is_empty()
+    if s.sheet != .None && a != .Dismiss && a != .SaveIt && a != .DropIt && a != .Minimize && a != .Maximize { return cmds }
+    match a {
+        .New => {
+            s.docs.push(Doc { id: s.next_id })
+            s.next_id += 1
+            s.show(s.docs.len() - 1)
+            s.keys = .Some(page_id()); cmds.focus(page_id())
+        }
+        .Open => { s.shut_quick(mut m); s.asks.push(.Pick); s.keys = .Some(page_id()); cmds.focus(page_id()) }
+        .Save => if ready { s.asks.push(.Save { id: s.docs[i].id, again: s.docs[i].lossy, shut: false }) }
+        .SaveAs => if ready { s.asks.push(.Save { id: s.docs[i].id, again: true, shut: false }) }
+        .Close => { let id = s.docs[i].id; s.close(id, false) }
+        .Shut => s.quit()
+        .NextTab => { s.show((i + 1) % s.docs.len()); s.keys = .Some(page_id()); cmds.focus(page_id()) }
+        .PrevTab => { s.show((i + s.docs.len() - 1) % s.docs.len()); s.keys = .Some(page_id()); cmds.focus(page_id()) }
+        .Quick => if s.quick.open { s.shut_quick(mut m); s.keys = .Some(page_id()); cmds.focus(page_id()) } else { s.open_quick(""); s.keys = .Some(quick_id()); cmds.focus(quick_id()) }
+        .GoLine => { s.open_quick(":"); s.keys = .Some(quick_id()); cmds.focus(quick_id()) }
+        .Find | .Replace => {
+            s.shut_quick(mut m)
+            s.find.open = true
+            s.find.replacing = a == .Replace || (s.find.replacing && s.find.slide.x > 0.5)
+            let picked = s.selected()
+            if !picked.is_empty() && picked.len() < 200 && !picked.contains("\n") { s.find.text = move picked }
+            s.find.about = About {}
+            s.look_for()
+            s.keys = .Some(find_id()); cmds.focus(find_id())
+        }
+        .FindNext => s.find_step(mut m, false)
+        .FindPrev => s.find_step(mut m, true)
+        .MatchCase => { s.find.exact = !s.find.exact; s.find.about = About {}; s.look_for() }
+        .ReplaceOne => if ready {
+            if s.match_at() > 0 {
+                s.docs[i].change(s.docs[i].from(), s.docs[i].to(), s.find.with, false)
+                s.look_for()
+            }
+            s.find_step(mut m, false)
+        }
+        .ReplaceAll => if ready {
+            s.look_for()
+            let n = s.find.places.len()
+            let size = s.find.text.len()
+            let places = std.mem.take(mut s.find.places)
+            s.docs[i].replace_all(places, size, s.find.with)
+            s.say_so(if n == 0 { "Nothing to replace" } else { "Replaced $n" })
+            s.find.about = About {}
+            s.edited(mut m)
+        }
+        .Dismiss => {
+            if s.sheet != .None { s.sheet = .None } else if s.quick.open { s.undo_peek(); s.shut_quick(mut m) } else if s.find.open { s.find.open = false; s.find.replacing = false }
+            else if s.docs[i].from() != s.docs[i].to() { let c = s.docs[i].caret; s.docs[i].go(c, false) }
+            s.stale = true
+            s.keys = .Some(page_id()); cmds.focus(page_id())
+        }
+        .Undo => if ready { s.docs[i].take_back(); s.edited(mut m) }
+        .Redo => if ready { s.docs[i].do_again(); s.edited(mut m) }
+        .Cut | .Copy => if ready {
+            let whole = s.docs[i].from() == s.docs[i].to()
+            if whole {
+                // With nothing selected, take the line.
+                let line = s.docs[i].text.line_at(s.docs[i].caret)
+                let (a0, b0) = (s.docs[i].text.start(line), s.docs[i].text.start(line + 1))
+                s.asks.push(.Clip(std.text.from_utf8_lossy(s.docs[i].text.take(a0, b0).view_of())))
+                if a == .Cut { s.docs[i].change(a0, b0, [], false); s.edited(mut m) }
+            } else {
+                s.asks.push(.Clip(s.selected()))
+                if a == .Cut { s.docs[i].erase(false, false); s.edited(mut m) }
+            }
+        }
+        .Paste => if ready { s.asks.push(.Paste) }
+        .SelectAll => { s.docs[i].anchor = 0; s.docs[i].caret = s.docs[i].text.len(); s.stale = true }
+        .Bold => if ready { s.docs[i].wrap_in("**"); s.edited(mut m) }
+        .Italic => if ready { s.docs[i].wrap_in("*"); s.edited(mut m) }
+        .Dress => {
+            s.docs[i].dressed = !s.docs[i].dressed
+            s.docs[i].flows = []
+            s.docs[i].off = 0.0
+            s.arrive = Spring { x: 0.35, to: 1.0 }
+            s.stale = true
+        }
+        .Wrap => { s.page.wrap = !s.page.wrap; s.docs[i].side = 0.0; s.say_so(if s.page.wrap { "Lines wrap" } else { "Lines run on" }); s.stale = true; s.asks.push(.Remember) }
+        .Breaks => if ready { s.docs[i].set_breaks(!s.docs[i].crlf); s.edited(mut m) }
+        .ZoomIn => s.zoom(s.page.zoom + 0.1)
+        .ZoomOut => s.zoom(s.page.zoom - 0.1)
+        .ZoomReset => s.zoom(1.0)
+        .Theme => { s.theme = .Some(!s.dark()); s.asks.push(.Remember) }
+        .Reveal => if !s.docs[i].path.is_empty() { s.asks.push(.Reveal(s.docs[i].path.clone())) }
+        .Minimize => s.asks.push(.Minimize)
+        .Maximize => s.asks.push(.Maximize)
+        .SaveIt => if s.sheet != .None { s.asks.push(.Save { id: s.docs[i].id, again: s.docs[i].lossy, shut: true }) }
+        .DropIt => {
+            let was = s.sheet
+            s.sheet = .None
+            if was is .Close(id) { s.close(id, true) }
+            if was == .Quit { s.docs[i].saved = s.docs[i].version; s.quit() }
+            s.keys = .Some(page_id()); cmds.focus(page_id())
+        }
+    }
+    cmds
+}
