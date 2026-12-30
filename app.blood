@@ -458,9 +458,12 @@ fn App.press(mut s: App, mut m: Meter, x: f32, y: f32, times: u32, extend: bool,
             return
         }
     }
-    if follow && s.docs[i].dressed {
+    if follow {
         let start = s.docs[i].text.start(line)
-        if address_at(s.docs[i].line_text(line), at - start) is .Some(url) { s.follow_link(mut m, url); return }
+        if address_at(s.docs[i].line_text(line), at - start) is .Some(url) {
+            // Outside of Markdown, brackets don't make a link.
+            if s.docs[i].dressed || url.starts_with("http://") || url.starts_with("https://") { s.follow_link(mut m, url); return }
+        }
     }
     s.mouse_x = x
     s.mouse_y = y

@@ -491,3 +491,17 @@ test "links within the page" {
         assert !s.note.is_empty()
     }
 }
+
+test "web addresses in any file" {
+    provide { ui.WindowHost } {
+        for (text, asks) in [("https://a.b/c", 1u64), ("a[0](b)", 0u64)] {
+            let s = with_text(text)
+            s.docs[0].named("a.py")
+            let m = Meter { host: 0 }
+            s.refresh(mut m)
+            let at = s.page.spot(s.docs[0], 2) ?? Spot { x: 0.0, y: 0.0, h: 0.0 }
+            told(mut s, .Press { x: at.x, y: at.y + 4.0, clicks: 1, extend: false, follow: true })
+            assert s.asks.len() == asks
+        }
+    }
+}
