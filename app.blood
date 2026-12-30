@@ -500,6 +500,7 @@ pub fn unescaped(url: str) -> str {
 /// Opens a link from the text: a page in the browser, or a file beside this one.
 fn App.follow_link(mut s: App, url: str) {
     if url.starts_with("http://") || url.starts_with("https://") || url.starts_with("mailto:") { s.asks.push(.Browse(url.clone())); return }
+    if url.starts_with("file:///") { s.open(std.path.normalize_in(.Windows, unescaped(url[8..].clone()).replace("/", "\\"))); return }
     if url.starts_with("#") || url.contains("://") || s.docs[s.tab].path.is_empty() { return }
     let end: u64 = 0
     while end < url.len() && url.byte(end) != '#' { end += 1 }

@@ -458,3 +458,11 @@ test "escaped addresses" {
     assert unescaped("a%20b%C3%A9.md") == "a bé.md"
     assert unescaped("100%") == "100%" && unescaped("%zz%2") == "%zz%2" && unescaped("%41") == "A"
 }
+
+test "links to files" {
+    let s = fresh_app()
+    s.follow_link("file:///C:/a%20b/c.md")
+    assert s.docs[0].path == "C:\\a b\\c.md"
+    s.follow_link("../d.md#part")
+    assert s.docs[1].path == "C:\\d.md"
+}
