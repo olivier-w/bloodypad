@@ -527,3 +527,8 @@ test "keys that scroll" {
     assert match typed_key(.Down, ui.Mods { cmd: true }) { .Some(.Wheel { dy, .. }) => dy > 0.0, _ => false }
     assert match typed_key(.Down, ui.Mods {}) { .Some(.Go { way, .. }) => way == .Down, _ => false }
 }
+
+test "Ctrl+Alt types letters" {
+    assert typed_key(.Char { ch: 'a' }, ui.Mods { cmd: true, opt: true }) is .None
+    assert typed_key(.Char { ch: 'a' }, ui.Mods { cmd: true }) is .Some(_)
+}
