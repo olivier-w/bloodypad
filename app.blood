@@ -501,11 +501,13 @@ pub fn unescaped(url: str) -> str {
 fn App.follow_link(mut s: App, url: str) {
     if url.starts_with("http://") || url.starts_with("https://") || url.starts_with("mailto:") { s.asks.push(.Browse(url.clone())); return }
     if url.starts_with("file:///") { s.open(std.path.normalize_in(.Windows, unescaped(url[8..].clone()).replace("/", "\\"))); return }
-    if url.starts_with("#") || url.contains("://") || s.docs[s.tab].path.is_empty() { return }
+    if url.starts_with("#") || url.contains("://") { return }
     let end: u64 = 0
     while end < url.len() && url.byte(end) != '#' { end += 1 }
     let part = unescaped(url[0..end].clone()).replace("/", "\\")
-    let path = if part.len() > 1 && part.byte(1) == ':' { part.clone() } else { "${folder_of(s.docs[s.tab].path)}\\$part" }
+    let whole = part.len() > 1 && part.byte(1) == ':'
+    if !whole && s.docs[s.tab].path.is_empty() { s.say_so("Save this page first. The link starts from its folder."); return }
+    let path = if whole { part.clone() } else { "${folder_of(s.docs[s.tab].path)}\\$part" }
     s.open(std.path.normalize_in(.Windows, path))
 }
 
