@@ -62,6 +62,10 @@ pub fn fit_of(name: str, want: str) -> Option<i64> {
         j += 1
     }
     if j < want.len() { return .None }
+    let low = std.text.ascii_lower_str(name)
+    let whole = std.text.ascii_lower_str(want)
+    if low.contains(whole) { score += 60 }
+    if low.starts_with(whole) { score += 16 }
     .Some(score - (name.len() / 8).to_i64())
 }
 

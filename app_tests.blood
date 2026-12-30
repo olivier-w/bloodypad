@@ -434,3 +434,11 @@ test "dots in a typed path" {
         assert s.quick.items[0].path == "C:\\b\\c.txt"
     }
 }
+
+test "whole words fit best" {
+    let best = fit_of("main.blood", "main") ?? 0
+    let inside = fit_of("my_main.blood", "main") ?? 0
+    let spread = fit_of("M_A_I_N.txt", "main") ?? 0
+    assert best > inside && inside > spread && spread > 0
+    assert fit_of("main.blood", "mainz") is .None
+}
