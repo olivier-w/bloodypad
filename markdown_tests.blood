@@ -100,3 +100,8 @@ test "closed headings" {
     assert heading_end("# Hi", 2) == 4
     assert heading_end("# ##", 2) == 2
 }
+
+test "languages of code blocks" {
+    assert fence_language("java") == "cpp" && fence_language(" INI ") == "toml"
+    assert fence_language("rust,ignore") == "rust" && fence_language("") == "plain"
+}
