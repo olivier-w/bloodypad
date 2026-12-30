@@ -1,0 +1,312 @@
+/// Bloodypad's window: takes in keys, files and time, and keeps the page up to date.
+namespace bloodypad
+
+/// The helpers in `window.c`.
+pub extern service Pane {
+    fn claim(paths: [u8]) -> i32 = "pad_claim"
+    fn frame(host: u64, w: i32, h: i32, dark: i32) -> i32 = "pad_frame"
+    fn unframe() = "pad_unframe"
+    fn controls(@ptr xywh: [f32], count: i32) = "pad_controls"
+    fn window(action: i32) = "pad_window"
+    fn maximized() -> i32 = "pad_maximized"
+    fn events() -> u32 = "pad_events"
+    fn take(mut out: [u8]) -> u64 = "pad_take"
+    fn drag(mut x: f32, mut y: f32) -> i32 = "pad_drag"
+    fn dark() -> i32 = "pad_dark"
+    fn motion() -> i32 = "pad_motion"
+    fn hold(why: [u8]) = "pad_hold"
+}
+
+const CLOSING: u32 = 1
+const SETTINGS: u32 = 2
+const ACTIVE: u32 = 4
+const INACTIVE: u32 = 8
+
+struct Lines { jobs: std.sync.Channel<Job>, found: std.sync.Channel<Found> }
+
+/// Puts a file that was read where it belongs.
+pub fn App.receive(mut s: App, move got: Found) {
+    if s.due > 0 { s.due -= 1 }
+    match got {
+        .Names { folder, names } => if s.quick.folder == folder {
+            s.quick.names = move names
+            if s.quick.open {
+                let kept = if s.quick.pick < s.quick.items.len() { s.quick.items[s.quick.pick].path.clone() } else { "" }
+                s.sift()
+                let again = s.quick.items.find_index { i => i.path == kept }
+                if s.quick.pick > 0 && again is .Some(k) { s.quick.pick = k } else if s.quick.pick >= s.quick.items.len() { s.quick.pick = 0; s.quick.first = 0 }
+                // The names came after the letters: show what they found.
+                let k = s.quick.pick
+                let file = k < s.quick.items.len() && (s.quick.items[k].source == .Folder || s.quick.items[k].source == .Recent)
+                if file && !s.quick.text.is_empty() && s.quick.items[k].path != kept { s.asks.push(.Peek(s.quick.items[k].path.clone())) }
+            }
+        }
+        .File(file) => {
+            let Got { path, id, text, encoding, lossy, stamp, trouble } = move file
+            if id == 0 {
+                // A look at a file under the pick, unless the pick has moved on.
+                if !s.quick.open || s.quick.pick >= s.quick.items.len() || s.quick.items[s.quick.pick].path != path { return }
+                let d = Doc { id: s.next_id }
+                s.next_id += 1
+                d.named(path)
+                d.fill(encoding, lossy, move text)
+                d.trouble = move trouble
+                d.stamp = stamp
+                s.quick.peek = .Some(move d)
+                s.arrive = Spring { x: 0.4, to: 1.0 }
+                s.stale = true
+                return
+            }
+            let .Some(i) = s.tab_of(id) else { return }
+            let again = s.docs[i].rev > 1
+            s.docs[i].fill(encoding, lossy, move text)
+            s.docs[i].stamp = stamp
+            if trouble.is_empty() { s.remember(path) } else { s.docs[i].trouble = move trouble }
+            s.stale = true
+            if again { s.say_so("${s.docs[i].name} changed on disk, and is up to date again") }
+        }
+    }
+}
+
+fn App.answer(mut s: App, mut m: Meter, mut sh: ui.Window, ask: Ask, lines: Lines) -> bool needs { ui.WindowHost, ui.desktop.Host, Pane, std.sys.Fs, std.sys.Env } {
+    match ask {
+        .Load { path, id } => { s.due += 1; let _ = lines.jobs.send(.Read { path: path.clone(), id }) }
+        .Peek(path) => { s.due += 1; let _ = lines.jobs.send(.Peek(path.clone())) }
+        .List(folder) => { s.due += 1; let _ = lines.jobs.send(.List(folder.clone())) }
+        .Pick => {
+            let folder: Option<str> = if s.docs[s.tab].path.is_empty() { .None } else { .Some(folder_of(s.docs[s.tab].path)) }
+            let picked = ui.desktop.open_files(ui.desktop.OpenFileOptions { title: .Some("Open"), directory: move folder, allows_multiple: true }) catch { e => {
+                s.say_so("The file window didn't open ($e)")
+                return true
+            } }
+            if picked is .Some(paths) { for path in paths { s.open(path) } }
+        }
+        .Save { id, again, shut } => s.save(mut m, id, again, shut)
+        .Clip(text) => if !sh.clipboard_write(text) { s.say_so("The clipboard is busy") }
+        .Paste => if sh.clipboard_read() is .Some(text) {
+            let i = s.tab
+            if !text.is_empty() {
+                let with = s.docs[i].with_breaks(text)
+                s.docs[i].change(s.docs[i].from(), s.docs[i].to(), with.view_of(), false)
+                s.edited(mut m)
+            }
+        }
+        .Browse(url) => ui.desktop.open_url(url) catch { e => { s.say_so("The link didn't open ($e)") } }
+        .Reveal(path) => ui.desktop.reveal_file(path) catch { e => { s.say_so("Explorer didn't open ($e)") } }
+        .Remember => s.keep_memory()
+        .Minimize => Pane.window(0)
+        .Maximize => Pane.window(1)
+        .Quit => return false
+    }
+    true
+}
+
+fn App.save(mut s: App, mut m: Meter, id: u64, again: bool, shut: bool) needs { ui.desktop.Host, ui.WindowHost, std.sys.Fs } {
+    let .Some(i) = s.tab_of(id) else { return }
+    let path = s.docs[i].path.clone()
+    if again || path.is_empty() {
+        let folder: Option<str> = if path.is_empty() { if s.recents.is_empty() { .None } else { .Some(folder_of(s.recents[0])) } } else { .Some(folder_of(path)) }
+        let name = if path.is_empty() { "${title_from(s.docs[i])}.md" } else { s.docs[i].name.clone() }
+        let picked = ui.desktop.save_file(ui.desktop.SaveFileOptions { title: .Some("Save as"), directory: move folder, default_name: .Some(move name) }) catch { e => {
+            s.say_so("The save window didn't open ($e)")
+            return
+        } }
+        let .Some(to) = picked else { return }
+        path = move to
+    }
+    let note = write_doc(mut s.docs[i], path)
+    if s.docs[i].dirty() { s.sheet = .None; s.say_so(note); return }
+    if s.docs[i].path != path {
+        let dressed = s.docs[i].dressed && s.docs[i].kind == .Prose
+        s.docs[i].named(path)
+        if kind_of(last_part(path)).0 == .Plain { s.docs[i].dressed = dressed }
+        s.remember(path)
+    }
+    if note != "Saved" { s.say_so(note) }
+    let mark = s.marks.find_index { t => t.id == id }
+    if mark is .Some(k) { s.marks[k].fell = 0.0; s.marks[k].drop = Spring {} }
+    s.stale = true
+    if shut {
+        let was = s.sheet
+        s.sheet = .None
+        if was == .Quit { s.quit() } else { s.close(id, true) }
+    }
+}
+
+/// A file name made from the first words of a page.
+fn title_from(d: Doc) -> str {
+    for i in 0..std.num.min(d.text.lines(), 20u64) {
+        let line = d.line_text(i)
+        let s = shape_of(line)
+        let out = ""
+        for c in line[s.body..].clone().chars() {
+            if out.len() >= 40 { break }
+            if c >= 0x80 || std.text.is_ascii_alnum(c.to_u8()) || c == ' ' || c == '-' || c == '_' { out.push_char(c) }
+        }
+        let name = out.trim()
+        if !name.is_empty() { return name }
+    }
+    "Untitled"
+}
+
+/// Opens every path that was dropped here or handed over by another start.
+fn App.take_paths(mut s: App) -> bool needs { Pane } {
+    let buf: Vec<u8> = Vec.filled(4096, 0)
+    let n = Pane.take(mut buf.slice_mut(0, 4096))
+    if n == 0 { return false }
+    if n > 4096 {
+        buf = Vec.filled(n, 0)
+        n = Pane.take(mut buf.slice_mut(0, n))
+    }
+    let text = std.text.from_utf8_lossy(buf.view_range(0, n))
+    let at: u64 = 0
+    while at < text.len() {
+        let end = std.bytes.find_byte(text, at, text.len(), '\n')
+        if end > at { s.open(text[at..end].clone()) }
+        at = end + 1
+    }
+    true
+}
+
+/// Reads files again that something else has written since, unless they have changes of their own.
+fn App.check_disk(mut s: App) needs { std.sys.Fs } {
+    for i in 0..s.docs.len() {
+        if s.docs[i].path.is_empty() || s.docs[i].loading || !s.docs[i].trouble.is_empty() { continue }
+        let now = stamp_of(s.docs[i].path)
+        if now == s.docs[i].stamp { continue }
+        s.docs[i].stamp = now
+        if now == 0 { s.say_so("${s.docs[i].name} was moved or deleted. Saving puts it back."); s.docs[i].saved = 0; continue }
+        if s.docs[i].dirty() { s.say_so("${s.docs[i].name} changed on disk too. Saving replaces that version."); continue }
+        s.asks.push(.Load { path: s.docs[i].path.clone(), id: s.docs[i].id })
+    }
+}
+
+/// `act`, for the window: the meter travels inside the app because an input handler gets nothing else.
+fn on(mut s: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> needs { ui.WindowHost } {
+    let m = std.mem.replace(mut s.meter, Meter { host: 0 })
+    let next = act(mut s, mut m, move msg, move cmds)
+    s.meter = move m
+    next
+}
+
+fn window(mut s: App, lines: Lines) -> u8 needs { ui.WindowHost, ui.desktop.Host, Pane, std.sys.Fs, std.sys.Env } {
+    s.system_dark = Pane.dark() != 0
+    s.shade = Spring.at(if s.dark() { 1.0 } else { 0.0 })
+    let sh = ui.Window.open(s.w, s.h, "Bloodypad", if s.dark() { .Dark } else { .Light }, .Standard { min_w_pt: 480.0, min_h_pt: 320.0 })
+    if !sh.is_open() { return 10 }
+    defer sh.close()
+    fonts(mut sh)
+    let _ = Pane.frame(sh.host_handle(), s.w.to_i32(), s.h.to_i32(), if s.dark() { 1 } else { 0 })
+    defer Pane.unframe()
+    s.meter = Meter { host: sh.host_handle() }
+    let scene = ui.Scene.open<Msg>(4096, s.w, s.h)
+    let motion = Pane.motion() != 0
+    if !motion { scene.prefer(.Reduced) }
+    let ev = Vec.filled<ui.engine.HostEvent>(32, ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 })
+    let text = ui.OutlineText { advance: 8.0 }
+    // A small file is ready before the window is: show both at once.
+    if s.docs[0].loading { if lines.found.recv_timeout(60_000_000) is .Ok(got) { s.receive(move got); s.arrive = Spring { x: 0.5, to: 1.0 } } }
+    let last = ui.WindowHost.now_ns()
+    let title = ""
+    let dark = s.dark()
+    s.keys = .Some(page_id())
+    let asked = Sheet.None
+    let cursor = ui.PointerCursor.Default
+    loop {
+        let m = std.mem.replace(mut s.meter, Meter { host: 0 })
+        while lines.found.try_recv() is .Ok(got) { s.receive(move got); scene.invalidate() }
+        let asks = std.mem.take(mut s.asks)
+        for ask in asks {
+            if !s.answer(mut m, mut sh, ask, lines) { return 0 }
+            scene.invalidate()
+        }
+        if s.take_paths() { scene.invalidate() }
+        let happened = Pane.events()
+        if happened & CLOSING != 0 { s.quit(); scene.invalidate() }
+        if happened & SETTINGS != 0 { s.system_dark = Pane.dark() != 0; scene.invalidate() }
+        if happened & ACTIVE != 0 { s.active = true; s.calm = 0.0; s.check_disk(); scene.invalidate() }
+        if happened & INACTIVE != 0 { s.active = false; s.over = false; scene.invalidate() }
+        let drag_x: f32 = 0.0
+        let drag_y: f32 = 0.0
+        let drag = Pane.drag(mut drag_x, mut drag_y) != 0
+        if drag != s.drag { s.drag = drag; scene.invalidate() }
+        let big = Pane.maximized() != 0
+        if big != s.maximized { s.maximized = big; s.stale = true }
+
+        let size = scene.vp()
+        if size.w != s.w || size.h != s.h { s.w = size.w; s.h = size.h; s.stale = true }
+        let now = ui.WindowHost.now_ns()
+        let dt = std.num.min(0.05, (now - last).to_f32() / 1_000_000_000.0)
+        last = now
+        s.now_ns = now
+        let moving = s.tick(if motion { dt } else { 10.0 }, mut m)
+        if s.stale { s.refresh(mut m); scene.invalidate() }
+        // The caret's slow pulse needs far fewer pictures than movement does.
+        let beating = !moving && s.beating()
+        if moving || beating { scene.invalidate() }
+        // Counting every word of a large text can wait until the hands rest.
+        let i = s.tab
+        if s.docs[i].words_rev != s.docs[i].rev && (s.docs[i].text.len() < 300_000 || (s.calm > 0.8 && s.docs[i].text.len() < 30_000_000)) { let _ = s.docs[i].count_words(); scene.invalidate() }
+
+        if s.dark() != dark { dark = s.dark(); let _ = sh.set_theme(if dark { .Dark } else { .Light }) }
+        s.meter = move m
+        let named = "${s.docs[i].name} - Bloodypad"
+        if named != title { let _ = sh.set_title(named); title = move named }
+        let unsaved = s.docs.any { d => d.dirty() }
+        Pane.hold(if unsaved { "Some pages are not saved yet" } else { "" })
+        let rects = s.controls()
+        Pane.controls(rects.view_of(), (rects.len() / 4).to_i32())
+        let want: ui.PointerCursor = if s.over && !s.quick.open && s.sheet == .None { .Text } else { .Default }
+        if want != cursor { cursor = want; let _ = sh.set_cursor(want) }
+        if s.caret_at is .Some(at) { let _ = sh.set_ime_cursor(ui.ImeCursor { x: at.x, y: at.y + STRIP, w: 2.0, h: at.h, sel_start: 0, sel_end: 0, active: 1, pad: 0 }) }
+
+        let kind = scene.step_host_with(s, mut sh, draw)
+        if !(kind is .Idle) { let _ = sh.present(mut scene, kind, moving || scene.wants_frame()) }
+        let keys = std.mem.replace(mut s.keys, .None)
+        if s.sheet != asked { asked = s.sheet; if asked != .None { keys = .Some(sheet_id()) } }
+        if keys is .Some(id) { scene.input_with(mut s, .Focus { id }, draw, on) }
+        let wait: u64 = if moving || s.stale || !s.asks.is_empty() || scene.wants_frame_now() { 1 } else if s.due > 0 { 4 } else if beating { 33 } else { 90 }
+        let open = sh.poll_inputs_with(wait, mut ev.slice_mut(0, 32), mut scene, mut s, text, draw, on)
+        if !open { return 0 }
+    }
+    0
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, Pane, ui.WindowHost, ui.desktop.Host.Live, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        let shot = args.contains("--capture")
+        let paths: Vec<str> = []
+        for a in args { if !a.starts_with("--") { paths.push(std.sys.Fs.resolve(a) catch { std.sys.IoError { .. } => a.clone() }) } }
+        if !shot && !args.contains("--new-window") {
+            let all = ""
+            for p in paths { all.push("$p\n") }
+            if Pane.claim(all) != 0 { return 0 }
+        }
+        let lines = Lines { jobs: std.sync.Channel.new<Job>(0), found: std.sync.Channel.new<Found>(0) }
+        let code: u8 = 0
+        scope {
+            // Two hands, so that a slow disk or a huge file never holds up a small one.
+            let crew = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
+            for _ in 0..2u64 { crew.push_linear(fork { work(lines.jobs, lines.found) }) }
+            let s = fresh_app()
+            s.load_memory()
+            if shot { code = capture(mut s, args) } else {
+                for p in paths {
+                    s.open(p)
+                    // Start reading before there is a window to show it in.
+                    let asks = std.mem.take(mut s.asks)
+                    for ask in asks { if ask is .Load { path, id } { s.due += 1; let _ = lines.jobs.send(.Read { path: path.clone(), id }) } }
+                }
+                code = window(mut s, lines)
+            }
+            std.sync.Channel.close(lines.jobs)
+            std.sync.Channel.close(lines.found)
+            Vec.drain_with(move crew) { move t => t.join_ok() }
+        }
+        let Lines { jobs, found } = move lines
+        std.sync.Channel.release(move jobs)
+        std.sync.Channel.release(move found)
+        code
+    }
+}

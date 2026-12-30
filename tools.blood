@@ -1,0 +1,93 @@
+/// Drawing Bloodypad without its window, for tests and pictures.
+namespace bloodypad
+
+/// `bloodypad --capture OUT.png [--open PATH]... [--size W H] [--dark] [--light] [--line N] [--do STEP]... [--ms N]`
+/// draws one frame. Steps run in order; see `step_named`.
+fn capture(mut s: App, args: Vec<str>) -> u8 needs { ui.WindowHost, std.sys.Fs } {
+    let out = ""
+    let i: u64 = 0
+    s.theme = .Some(false)
+    while i < args.len() {
+        let next = if i + 1 < args.len() { args[i + 1].clone() } else { "" }
+        match args[i] {
+            "--capture" => { out = move next }
+            "--dark" => { s.theme = .Some(true) }
+            "--size" => if i + 2 < args.len() { s.w = (next.parse_u64() ?? 1100).to_f32(); s.h = (args[i + 2].parse_u64() ?? 760).to_f32() }
+            _ => {}
+        }
+        i += 1
+    }
+    let sh = ui.Window.open(s.w, s.h, "Bloodypad", if s.dark() { .Dark } else { .Light }, .Headless { scale: .Scale1x })
+    if !sh.is_open() { return 10 }
+    defer sh.close()
+    fonts(mut sh)
+    let m = Meter { host: sh.host_handle() }
+    let ms: u64 = 2500
+    i = 0
+    while i + 1 < args.len() {
+        let next = args[i + 1].clone()
+        match args[i] {
+            "--open" => {
+                s.asks = []
+                s.open(next)
+                s.receive(.File(read_file(next, s.docs[s.tab].id)))
+                settle(mut s, mut m, 2500)
+            }
+            "--line" => { s.go_line(next.parse_u64() ?? 1); s.show_caret(mut m); settle(mut s, mut m, 2500) }
+            "--ms" => { ms = next.parse_u64() ?? ms }
+            "--do" => step_named(mut s, mut m, next)
+            _ => {}
+        }
+        i += 1
+    }
+    settle(mut s, mut m, ms)
+    let _ = s.docs[s.tab].count_words()
+    let scene = ui.Scene.open<Msg>(4096, s.w, s.h)
+    scene.prefer(.Reduced)
+    let kind = scene.step_host_with(s, mut sh, draw)
+    let _ = sh.present_offscreen(mut scene, kind, false)
+    if sh.screenshot(out) { 0 } else { 11 }
+}
+
+fn settle(mut s: App, mut m: Meter, ms: u64) needs { ui.WindowHost } {
+    s.refresh(mut m)
+    for _ in 0..ms / 16 { let _ = s.tick(0.016, mut m); if s.stale { s.refresh(mut m) } }
+}
+
+/// `find:words`, `quick:words`, `type:words`, `scroll:points`, `click:x,y`, or the name of an action.
+fn step_named(mut s: App, mut m: Meter, step: str) needs { ui.WindowHost, std.sys.Fs } {
+    let colon = std.bytes.find_byte(step, 0, step.len(), ':')
+    let rest = if colon < step.len() { step[colon + 1..].clone() } else { "" }
+    let msgs: Vec<Msg> = []
+    match step[0..colon] {
+        "find" => { msgs.push(.Do(.Find)); msgs.push(.FindText(move rest)) }
+        "replace" => { msgs.push(.Do(.Replace)); msgs.push(.FindText(move rest)) }
+        "quick" => { msgs.push(.Do(.Quick)); if !rest.is_empty() { msgs.push(.QuickText(move rest)) } }
+        "down" => msgs.push(.QuickMove(1))
+        "type" => msgs.push(.Type(move rest))
+        "enter" => msgs.push(.Enter)
+        "all" => msgs.push(.Do(.SelectAll))
+        "close" => msgs.push(.Do(.Close))
+        "dress" => msgs.push(.Do(.Dress))
+        "wrap" => msgs.push(.Do(.Wrap))
+        "undo" => msgs.push(.Do(.Undo))
+        "new" => msgs.push(.Do(.New))
+        "zoomin" => msgs.push(.Do(.ZoomIn))
+        "wordright" => msgs.push(.Go { way: .WordRight, extend: true })
+        "pagedown" => msgs.push(.Go { way: .PageDown, extend: false })
+        "bottom" => msgs.push(.Go { way: .Bottom, extend: false })
+        "scroll" => { s.glide = (rest.parse_i64() ?? 0).to_f32() }
+        "drag" => { s.drag = true }
+        "saved" => { s.docs[s.tab].saved = s.docs[s.tab].version; if !s.marks.is_empty() { s.marks[s.tab].fell = 0.0; s.marks[s.tab].drop = Spring {} } }
+        "recent" => { s.recents.push(move rest) }
+        "note" => s.say_so(rest)
+        _ => {}
+    }
+    for msg in move msgs { let _ = act(mut s, mut m, msg.clone(), ui.Cmds.new<Msg>()) }
+    let asks = std.mem.take(mut s.asks)
+    for ask in asks {
+        if ask is .List(folder) { let names = list_names(folder); s.receive(.Names { folder: folder.clone(), names: move names }) }
+        if ask is .Peek(path) { s.receive(.File(read_file(path, 0))) }
+    }
+    if step != "saved" && step != "drag" { settle(mut s, mut m, 1200) }
+}
