@@ -135,3 +135,20 @@ test "opening a file again tries it again" {
     s.open("C:\\a.txt")
     assert s.asks.len() == 2 && s.docs.len() == 1
 }
+
+test "finding the next one after the bar is closed" {
+    provide { ui.WindowHost } {
+        let s = with_text("cat cat")
+        told(mut s, .Do(.Find))
+        told(mut s, .FindText("cat"))
+        told(mut s, .Do(.Dismiss))
+        told(mut s, .Do(.SelectAll))
+        told(mut s, .Type("a cat"))
+        told(mut s, .Do(.FindNext))
+        assert s.docs[0].from() == 2 && s.docs[0].to() == 5
+        told(mut s, .Do(.SelectAll))
+        told(mut s, .Erase { forward: false, word: false })
+        told(mut s, .Do(.FindNext))
+        assert s.docs[0].to() == 0
+    }
+}

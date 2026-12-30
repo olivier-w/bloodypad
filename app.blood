@@ -267,8 +267,9 @@ fn App.follow_caret(mut s: App) {
 }
 
 /// Finds every match again when the text or the words looked for have changed.
-fn App.look_for(mut s: App) {
-    if !s.find.open { return }
+fn App.look_for(mut s: App) { if s.find.open { s.search() } }
+
+fn App.search(mut s: App) {
     let d = s.docs[s.tab]
     let about = About { id: d.id, rev: d.rev }
     if s.find.about == about { return }
@@ -570,7 +571,7 @@ fn App.zoom(mut s: App, to: f32) {
 
 /// Selects the match after the caret, or before it.
 fn App.find_step(mut s: App, mut m: Meter, back: bool) needs { ui.WindowHost } {
-    s.look_for()
+    s.search()
     let n = s.find.places.len()
     if n == 0 { return }
     let i = s.tab
