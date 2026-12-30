@@ -214,3 +214,8 @@ test "replacing everything leaves the caret alone" {
     m.replace_all(m.find_all("cat", false, 9), 3, "")
     assert look(m) == " |"
 }
+
+test "only words are words" {
+    let d = doc("# One\n\n- two -- **three**\n| 4 | --- |\n", "a.md")
+    assert d.count_words() == 4
+}

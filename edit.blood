@@ -440,8 +440,7 @@ pub fn Doc.count_words(mut d: Doc) -> u64 {
         let (part, base) = d.text.stretch(at, d.text.len())
         for i in at - base..part.len() {
             let gap = part[i] <= ' '
-            if !gap && !inside { words += 1 }
-            inside = !gap
+            if gap { inside = false } else if !inside && wordy(part[i]) { words += 1; inside = true }
         }
         at = base + part.len()
     }
