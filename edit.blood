@@ -213,7 +213,8 @@ pub fn Doc.new_line(mut d: Doc) {
     let s = if d.dressed && !d.in_fence(line) { shape_of(text) } else { Shape { body: indent_of(text) } }
     let listed = s.block == .Bullet || s.block == .Task || s.block == .Ordered || s.quote > 0
     if listed && s.body == text.len() && col == text.len() && d.from() == d.to() {
-        // Enter on an empty item ends the list.
+        // Enter on an empty item moves it out, and at the edge ends the list.
+        if s.lead > 0 && s.quote == 0 { d.indent(true); return }
         d.change(start, start + col, [], false)
         return
     }

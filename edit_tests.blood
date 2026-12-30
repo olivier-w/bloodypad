@@ -316,3 +316,11 @@ test "brackets open a step" {
     t.new_line()
     assert look(t) == "see (\n|"
 }
+
+test "an empty nested item moves out" {
+    let d = doc("- a\n  - |", "a.md")
+    d.new_line()
+    assert look(d) == "- a\n- |"
+    d.new_line()
+    assert look(d) == "- a\n|"
+}
