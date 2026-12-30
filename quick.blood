@@ -101,7 +101,7 @@ fn App.sift(mut s: App) {
     }
     if !want.is_empty() { items.sort_by { a, b => if b.score < a.score { std.Ordering.Less } else if b.score > a.score { std.Ordering.Greater } else { std.Ordering.Equal } } }
     if want.len() > 2 && (want.byte(1) == ':' || want.starts_with("\\\\")) {
-        let path = want.replace("/", "\\")
+        let path = std.path.normalize_in(.Windows, want.replace("/", "\\"))
         // Whatever else its letters fit, this is what was meant.
         let top: Vec<Item> = [Item { path: path.clone(), name: last_part(path), place: "Open this path", source: .Typed }]
         items.retain { i => !std.text.eq_ignore_ascii_case(i.path, path) }
