@@ -243,11 +243,11 @@ fn fence_language(info: str) -> str {
     let word = info.trim()
     let end: u64 = 0
     while end < word.len() && word.byte(end) != ' ' && word.byte(end) != '{' && word.byte(end) != ',' { end += 1 }
-    match std.text.ascii_lower_str(word[0..end].clone()) { "" | "text" | "txt" | "plain" => "plain", "powershell" | "ps1" | "bat" | "cmd" | "go" | "php" | "ruby" | "rb" | "lua" | "zig" => "generic"
+    match std.text.ascii_lower_str(word[0..end].clone()) { "" | "text" | "txt" | "plain" | "plaintext" | "output" | "log" | "mermaid" => "plain", "powershell" | "ps1" | "bat" | "cmd" | "go" | "php" | "ruby" | "rb" | "lua" | "zig" => "generic"
         "java" | "cs" | "csharp" | "c#" | "hlsl" | "glsl" => "cpp"
         "ini" | "conf" | "cfg" | "env" | "dotenv" | "properties" => "toml"
         "jsonl" | "ndjson" | "geojson" => "json"
-        name => name
+        name => if syntax.lang_from_name(name) is .Plain { "generic" } else { name }
     }
 }
 

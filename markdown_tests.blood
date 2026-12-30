@@ -105,3 +105,8 @@ test "languages of code blocks" {
     assert fence_language("java") == "cpp" && fence_language(" INI ") == "toml"
     assert fence_language("rust,ignore") == "rust" && fence_language("") == "plain"
 }
+
+test "unknown languages still get colors" {
+    assert fence_language("css") == "generic" && fence_language("python") == "python"
+    assert fence_language("text") == "plain" && fence_language("output") == "plain"
+}
