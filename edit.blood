@@ -415,7 +415,20 @@ pub fn Doc.replace_all(mut d: Doc, places: Vec<u64>, size: u64, with: [u8]) {
         out.push_bytes(with)
         at = p + size
     }
+    let anchor = after_replacing(places, size, with.len(), d.anchor)
+    let caret = after_replacing(places, size, with.len(), d.caret)
     d.change(first, end, out.view_of(), false)
+    d.anchor = anchor
+    d.caret = caret
+}
+
+/// Where the place `at` is once everything at `places` went from `size` to `now` bytes.
+fn after_replacing(places: Vec<u64>, size: u64, now: u64, at: u64) -> u64 {
+    let k: u64 = 0
+    while k < places.len() && places[k] + size <= at { k += 1 }
+    // Inside of a match there is nothing left to stand on but its start.
+    let from = if k < places.len() && places[k] < at { places[k] } else { at }
+    from + k * now - k * size
 }
 
 pub fn Doc.count_words(mut d: Doc) -> u64 {

@@ -202,3 +202,15 @@ test "moving whole lines leaves the next one alone" {
     d.shift_lines(false)
     assert look(d) == "two\n^one|\nthree"
 }
+
+test "replacing everything leaves the caret alone" {
+    let d = doc("cat x|y cat", "a.txt")
+    d.replace_all(d.find_all("cat", false, 9), 3, "lion")
+    assert look(d) == "lion x|y lion"
+    let s = doc("cat ^cat| cat", "a.txt")
+    s.replace_all(s.find_all("cat", false, 9), 3, "a")
+    assert look(s) == "a ^a| a"
+    let m = doc("cat c|at", "a.txt")
+    m.replace_all(m.find_all("cat", false, 9), 3, "")
+    assert look(m) == " |"
+}
