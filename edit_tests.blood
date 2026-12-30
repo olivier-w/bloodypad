@@ -358,3 +358,10 @@ test "words end at typographic marks" {
     assert d.next_word(0) == 2 && d.next_word(2) == 5
     assert d.prev_word(10) == 5
 }
+
+test "an apostrophe inside a word" {
+    let d = doc("I don't 'know'", "a.md")
+    assert d.word_at(3) == (2, 7)
+    assert d.word_at(10) == (9, 13)
+    assert doc("x='a'", "a.py").word_at(3) == (3, 4)
+}

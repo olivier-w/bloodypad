@@ -111,6 +111,7 @@ fn class_of(b: u8) -> u8 {
 /// The class of the character that the byte at `i` is part of.
 fn Doc.class_at(d: Doc, i: u64) -> u8 {
     let b = d.text.byte(i)
+    if b == '\'' && (d.dressed || d.kind != .Code) && i > 0 && i + 1 < d.text.len() && wordy(d.text.byte(i - 1)) && wordy(d.text.byte(i + 1)) { return 1 }
     if b < 0x80 { return class_of(b) }
     let j = i
     while j > 0 && i - j < 3 && d.text.byte(j) & 0xC0 == 0x80 { j -= 1 }
