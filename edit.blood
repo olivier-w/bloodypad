@@ -486,6 +486,21 @@ pub fn Doc.tick_box(mut d: Doc, line: u64) {
     d.anchor = anchor
 }
 
+/// Puts `text` from the clipboard in place of the selection.
+pub fn Doc.paste(mut d: Doc, text: str) {
+    let from = d.from()
+    let to = d.to()
+    let with = d.with_breaks(text)
+    if d.dressed && from < to && to - from < 500 && url_len(with.view_of(), 0) == with.len() && !d.in_fence(d.text.line_at(from)) {
+        let words = std.text.from_utf8_lossy(d.text.take(from, to).view_of())
+        if url_len(words, 0) == 0 && !words.contains("\n") && !words.contains("[") && !words.contains("]") {
+            d.change(from, to, "[$words]($text)", false)
+            return
+        }
+    }
+    d.change(from, to, with.view_of(), false)
+}
+
 /// `text` with every line break the way this document writes them.
 pub fn Doc.with_breaks(d: Doc, text: [u8]) -> Vec<u8> {
     let out: Vec<u8> = Vec.with_capacity(text.len() + 16)

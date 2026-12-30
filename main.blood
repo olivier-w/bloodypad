@@ -93,8 +93,7 @@ fn App.answer(mut s: App, mut m: Meter, mut sh: ui.Window, ask: Ask, lines: Line
         .Paste => if sh.clipboard_read() is .Some(text) {
             let i = s.tab
             if !text.is_empty() {
-                let with = s.docs[i].with_breaks(text)
-                s.docs[i].change(s.docs[i].from(), s.docs[i].to(), with.view_of(), false)
+                s.docs[i].paste(text)
                 s.edited(mut m)
             }
         }

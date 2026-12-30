@@ -401,3 +401,18 @@ test "selecting lines" {
     d.select_lines()
     assert look(d) == "one\n^two\nthree|"
 }
+
+test "pasting an address over words" {
+    let d = doc("see ^this| now", "a.md")
+    d.paste("https://a.b/c")
+    assert look(d) == "see [this](https://a.b/c)| now"
+    let u = doc("^https://x.y/z|", "a.md")
+    u.paste("https://a.b/c")
+    assert look(u) == "https://a.b/c|"
+    let t = doc("^this|", "a.txt")
+    t.paste("https://a.b/c")
+    assert look(t) == "https://a.b/c|"
+    let w = doc("^this|", "a.md")
+    w.paste("https://a.b/c and more")
+    assert look(w) == "https://a.b/c and more|"
+}
