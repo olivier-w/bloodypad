@@ -219,3 +219,12 @@ test "only words are words" {
     let d = doc("# One\n\n- two -- **three**\n| 4 | --- |\n", "a.md")
     assert d.count_words() == 4
 }
+
+test "selected characters" {
+    let d = doc("a^né 血\r\nx|", "a.txt")
+    assert d.picked() == 6
+    d.go(4, false)
+    d.insert("y", 0)
+    d.anchor = 0
+    assert d.picked() == 4
+}

@@ -431,6 +431,18 @@ fn after_replacing(places: Vec<u64>, size: u64, now: u64, at: u64) -> u64 {
     from + k * now - k * size
 }
 
+/// How many characters are selected; a line break counts as one.
+pub fn Doc.picked(d: Doc) -> u64 {
+    let n: u64 = 0
+    let at = d.from()
+    while at < d.to() {
+        let (part, base) = d.text.stretch(at, d.to())
+        for i in at - base..part.len() { if part[i] & 0xC0 != 0x80 && part[i] != '\r' { n += 1 } }
+        at = base + part.len()
+    }
+    n
+}
+
 pub fn Doc.count_words(mut d: Doc) -> u64 {
     if d.words_rev == d.rev { return d.words }
     let words: u64 = 0

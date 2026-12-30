@@ -431,7 +431,7 @@ fn foot(mut v: ui.View<Msg>, s: App, p: Palette) {
         let picked = d.to() - d.from()
         let bits: Vec<(str, Action)> = []
         let fine = d.trouble.is_empty()
-        if fine { bits.push((if picked > 0 { "${grouped(picked)} selected" } else { "Ln ${grouped(if d.text.pieces == 0 { line + 1 } else { s.caret_number })}, Col $column" }, .GoLine)) }
+        if fine { bits.push((if picked > 2_000_000 { "${grouped(d.text.line_at(d.to()) - d.text.line_at(d.from()) + 1)} lines selected" } else if picked > 0 { "${grouped(d.picked())} selected" } else { "Ln ${grouped(if d.text.pieces == 0 { line + 1 } else { s.caret_number })}, Col $column" }, .GoLine)) }
         if fine && d.words_rev == d.rev { bits.push((if d.words == 1 { "1 word" } else { "${grouped(d.words)} words" }, .GoLine)) }
         if fine { bits.push((if d.kind == .Prose && !d.dressed { "Markdown source" } else if d.kind != .Prose && d.dressed { "Formatted" } else { d.language() }, .Dress)) }
         if fine { bits.push((d.encoding.name(), .SaveAs)); bits.push((if d.crlf { "CRLF" } else { "LF" }, .Breaks)) }
