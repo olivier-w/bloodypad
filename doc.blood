@@ -88,6 +88,7 @@ pub fn kind_of(name: str) -> (Kind, str) {
         "pyw" => (.Code, "py")
         "jsonc" | "json5" | "webmanifest" | "jsonl" | "ndjson" | "geojson" | "ipynb" | "har" | "map" => (.Code, "json")
         "c" | "h" | "hlsl" | "glsl" | "m" | "cs" | "java" | "cxx" | "hxx" | "inl" => (.Code, "cpp")
+        "bashrc" | "bash_profile" | "bash_aliases" | "profile" | "zshrc" | "zprofile" | "zshenv" | "ksh" | "fish" => (.Code, "sh")
         "ini" | "cfg" | "conf" | "env" | "properties" | "editorconfig" | "gitconfig" | "lock" => (.Code, "toml")
         "log" | "csv" | "tsv" | "gitignore" | "gitattributes" => (.Code, "plain")
         _ => (.Code, "generic")

@@ -424,3 +424,7 @@ test "files of text" {
 test "files of JSON" {
     assert kind_of("log.jsonl") == (.Code, "json") && kind_of("a.ipynb") == (.Code, "json")
 }
+
+test "files of shell" {
+    assert kind_of(".bashrc") == (.Code, "sh") && kind_of("run.fish") == (.Code, "sh")
+}
