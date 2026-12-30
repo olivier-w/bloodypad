@@ -575,3 +575,15 @@ test "a maximized window is remembered" {
     s.recall("maximized=1\n")
     assert s.maximized && s.memory().contains("maximized=1")
 }
+
+test "columns lean to their side" {
+    provide { ui.WindowHost } {
+        assert lean_of(":--") == 0.0 && lean_of("---") == 0.0 && lean_of(":-:") == 0.5 && lean_of("--:") == 1.0
+        let s = with_text("| name | n |\n|:--|--:|\n| a | 100 |\n| b | 7 |\n")
+        let m = Meter { host: 0 }
+        s.refresh(mut m)
+        let long = s.page.lines[2].x_of(11)
+        let short = s.page.lines[3].x_of(9)
+        assert std.f32.abs(long - short) < 0.01 && s.page.lines[3].x_of(8) > s.page.lines[2].x_of(8)
+    }
+}

@@ -174,6 +174,8 @@ pub struct Table {
     pub rev: u64 = 0
     pub zoom: f32 = 0.0
     pub widths: Vec<f32> = []
+    /// Where the words of each column go: 0 to the left, 1 to the right, a half in the middle.
+    pub leans: Vec<f32> = []
     /// Too wide for the page, or not a table after all.
     pub plain: bool = true
 }
@@ -473,8 +475,16 @@ fn Doc.in_table(mut d: Doc, mut m: Meter, at: u64, room: Room) -> bool needs { u
     let total: f32 = 0.0
     for w in widths { total += w + gap }
     d.table.widths = move widths
+    let dashes = d.line_text(from + 1)
+    for (a, b) in cells_of(dashes) { d.table.leans.push(lean_of(dashes[a..b].clone())) }
     d.table.plain = total - gap > room.width
     !d.table.plain
+}
+
+/// Which side the dashes under a heading put their column on.
+pub fn lean_of(dashes: str) -> f32 {
+    let right = dashes.ends_with(":")
+    if right && dashes.starts_with(":") { 0.5 } else if right { 1.0 } else { 0.0 }
 }
 
 fn has_bar(d: Doc, line: u64) -> bool {
@@ -517,9 +527,9 @@ fn lay_row(mut l: Line, mut m: Meter, d: Doc, at: u64, line: [u8], room: Room) n
             if c >= d.table.widths.len() { break }
             let (a, b) = cells[c]
             let segs: Vec<Seg> = []
-            let _ = cell_width(mut m, line, cells[c], head, room, mut segs)
+            let w = cell_width(mut m, line, cells[c], head, room, mut segs)
             let adv: Vec<f32> = Vec.filled(n, 0.0)
-            let x = left
+            let x = left + (if c < d.table.leans.len() { (d.table.widths[c] - w) * d.table.leans[c] } else { 0.0 })
             for s in segs {
                 if s.hidden { continue }
                 m.measure(line, s.from, s.to, s.look, mut adv)
