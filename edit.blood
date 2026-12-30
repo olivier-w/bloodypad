@@ -259,6 +259,11 @@ pub fn Doc.wrap_in(mut d: Doc, mark: str) {
     if from == to {
         let (a, b) = d.word_at(from)
         if a < b && class_of(d.text.byte(a)) == 1 { from = a; to = b }
+    } else {
+        // Marks beside a space are only stars.
+        while from < to && d.text.byte(from) <= ' ' { from += 1 }
+        while to > from && d.text.byte(to - 1) <= ' ' { to -= 1 }
+        if from == to { return }
     }
     let n = mark.len()
     let around = from >= n && to + n <= d.text.len() && std.bytes.eq(d.text.take(from - n, from).view_of(), mark) && std.bytes.eq(d.text.take(to, to + n).view_of(), mark)

@@ -161,3 +161,15 @@ test "italic goes on and off within bold" {
     d.wrap_in("**")
     assert look(d) == "a ^bold| c"
 }
+
+test "marks sit close to the words" {
+    let d = doc("a ^bold |c", "a.md")
+    d.wrap_in("**")
+    assert look(d) == "a **^bold|** c"
+    let line = doc("^line\n|next", "a.md")
+    line.wrap_in("*")
+    assert look(line) == "*^line|*\nnext"
+    let none = doc("a^  |b", "a.md")
+    none.wrap_in("*")
+    assert look(none) == "a^  |b"
+}
