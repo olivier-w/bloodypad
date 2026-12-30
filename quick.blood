@@ -68,7 +68,7 @@ fn App.sift(mut s: App) {
     let items: Vec<Item> = []
     if want.starts_with(":") {
         let n = want[1..].trim().parse_u64() ?? 0
-        let last = s.docs[s.tab].text.lines()
+        let last = s.docs[s.tab].number(s.docs[s.tab].text.lines() - 1)
         items.push(Item { path: "", name: if n == 0 { "Go to line" } else { "Go to line ${std.num.min(n, last)}" }, place: "1 to $last", source: .Line(std.num.min(n, last)) })
         s.quick.items = move items
         return

@@ -54,3 +54,14 @@ test "a file that goes away or cannot be read says why" {
         assert !read_file("C:\\Windows", 1).trouble.is_empty()
     }
 }
+
+test "the last line has the number shown beside it" {
+    provide { ui.WindowHost } {
+        let long: Vec<u8> = Vec.filled(20_000, 'x')
+        long.push_bytes("\ny")
+        let s = fresh_app()
+        s.docs[0].fill(.Utf8, false, Text.of(move long))
+        told(mut s, .Do(.GoLine))
+        assert s.quick.items[0].place == "1 to 2"
+    }
+}
