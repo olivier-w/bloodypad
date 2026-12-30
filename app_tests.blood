@@ -505,3 +505,20 @@ test "web addresses in any file" {
         }
     }
 }
+
+test "closed files come back in turn" {
+    provide { ui.WindowHost } {
+        let s = fresh_app()
+        s.open("C:\\a.txt")
+        s.open("C:\\b.txt")
+        told(mut s, .Do(.Close))
+        told(mut s, .Do(.Close))
+        assert s.docs.len() == 1 && s.docs[0].blank()
+        told(mut s, .Do(.Reopen))
+        assert s.docs[0].path == "C:\\a.txt"
+        told(mut s, .Do(.Reopen))
+        assert s.docs.len() == 2 && s.docs[1].path == "C:\\b.txt"
+        told(mut s, .Do(.Reopen))
+        assert s.docs.len() == 2
+    }
+}

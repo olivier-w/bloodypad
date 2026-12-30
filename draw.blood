@@ -27,6 +27,7 @@ fn shortcuts(mut v: ui.View<Msg>, s: App) {
     for (c, a) in keys { v.key(.Char { ch: c }, ctrl, .Do(a)) }
     v.key(.Char { ch: 's' }, both, .Do(.SaveAs))
     v.key(.Char { ch: 'n' }, both, .Do(.New))
+    v.key(.Char { ch: 't' }, both, .Do(.Reopen))
     v.key(.Char { ch: '=' }, both, .Do(.ZoomIn))
     v.key(.Char { ch: '+' }, both, .Do(.ZoomIn))
     v.key(.Char { ch: 'l' }, both, .Do(.Theme))
