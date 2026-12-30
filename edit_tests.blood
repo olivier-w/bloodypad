@@ -228,3 +228,15 @@ test "selected characters" {
     d.anchor = 0
     assert d.picked() == 4
 }
+
+test "numbered lines" {
+    let d = doc("a\nb\nc|", "a.txt")
+    assert d.line_numbered(0) == 0 && d.line_numbered(2) == 1 && d.line_numbered(9) == 2
+    let long: Vec<u8> = Vec.filled(20_000, 'x')
+    long.push_bytes("\ny\nz")
+    let cut = Doc { id: 1 }
+    cut.fill(.Utf8, false, Text.of(move long))
+    assert cut.text.lines() == 7
+    assert cut.line_numbered(1) == 0 && cut.line_numbered(2) == 5 && cut.line_numbered(3) == 6
+    assert cut.number(5) == 2
+}

@@ -127,9 +127,7 @@ fn App.look_behind(mut s: App, mut m: Meter) needs { ui.WindowHost } {
 /// Puts the caret on the line numbered `n`.
 pub fn App.go_line(mut s: App, n: u64) {
     let i = s.tab
-    let line = std.num.min(n, s.docs[i].text.lines()) - 1
-    if s.docs[i].text.pieces > 0 { while line + 1 < s.docs[i].text.lines() && s.docs[i].number(line) < n { line += 1 } }
-    let at = s.docs[i].text.start(line)
+    let at = s.docs[i].text.start(s.docs[i].line_numbered(n))
     s.docs[i].go(at, false)
 }
 

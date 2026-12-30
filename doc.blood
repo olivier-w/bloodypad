@@ -168,6 +168,19 @@ pub fn Doc.number(d: Doc, line: u64) -> u64 {
     n
 }
 
+/// The line numbered `n`, or the last one when there are fewer.
+pub fn Doc.line_numbered(d: Doc, n: u64) -> u64 {
+    let last = d.text.lines() - 1
+    if d.text.pieces == 0 { return std.num.min(std.num.max(n, 1u64) - 1, last) }
+    let line: u64 = 0
+    let number: u64 = 1
+    while line < last && number < n {
+        line += 1
+        if !d.text.is_piece(line) { number += 1 }
+    }
+    line
+}
+
 // The highlighter's running state
 
 const STRIDE: u64 = 128
