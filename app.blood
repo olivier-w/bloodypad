@@ -647,7 +647,12 @@ pub fn act(mut s: App, mut m: Meter, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
                     s.docs[i].side = std.f32.clamp(s.docs[i].side + dx, 0.0, std.f32.max(0.0, widest - s.page.w + 64.0))
                     s.stale = true
                 }
-                if precise { s.glide = 0.0; s.shift(mut m, dy) } else { s.glide += dy * 1.15 }
+                if precise { s.glide = 0.0; s.shift(mut m, dy) } else {
+                    // The window counts 8 points to a line, or a whole page at once.
+                    let line = if s.docs[i].dressed { prose_size(s.page.zoom) * 1.62 } else { code_size(s.page.zoom) * 1.55 }
+                    let most = s.page.vh * 0.9
+                    s.glide += std.f32.clamp(dy / 8.0 * line, -most, most)
+                }
                 s.bar_seen = 0.0
             }
         }
