@@ -123,3 +123,15 @@ test "a file that opens at the second try says nothing" {
         assert std.text.from_utf8_lossy(s.docs[0].text.whole()) == "here"
     }
 }
+
+test "opening a file again tries it again" {
+    let s = fresh_app()
+    s.open("C:\\a.txt")
+    assert s.asks.len() == 1 && s.docs.len() == 1
+    s.docs[0].loading = false
+    s.open("c:\\A.txt")
+    assert s.asks.len() == 1
+    s.docs[0].trouble = "It is busy."
+    s.open("C:\\a.txt")
+    assert s.asks.len() == 2 && s.docs.len() == 1
+}
