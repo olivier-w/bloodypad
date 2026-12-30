@@ -804,7 +804,7 @@ fn App.perform(mut s: App, mut m: Meter, asked: Action, move cmds: ui.Cmds<Msg>)
             s.edited(mut m)
         }
         .Dismiss => {
-            if s.sheet != .None { s.stay() } else if s.quick.open { s.undo_peek(); s.shut_quick(mut m) } else if s.find.open { s.find.open = false; s.find.replacing = false }
+            if s.sheet != .None { s.stay() } else if s.quick.open { s.shut_quick(mut m) } else if s.find.open { s.find.open = false; s.find.replacing = false }
             else if s.docs[i].from() != s.docs[i].to() { let c = s.docs[i].caret; s.docs[i].go(c, false) }
             s.stale = true
             s.keys = .Some(page_id()); cmds.focus(page_id())

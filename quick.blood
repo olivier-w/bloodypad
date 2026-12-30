@@ -30,6 +30,7 @@ fn App.open_quick(mut s: App, text: str) {
 
 fn App.shut_quick(mut s: App, mut m: Meter) needs { ui.WindowHost } {
     if !s.quick.open { return }
+    s.undo_peek()
     s.quick.open = false
     s.quick.peek = .None
     s.refresh(mut m)
