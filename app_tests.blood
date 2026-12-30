@@ -103,3 +103,12 @@ test "reading a file again never replaces typing" {
         assert std.text.from_utf8_lossy(s.docs[0].text.whole()) == "new" && !s.docs[0].dirty()
     }
 }
+
+test "a file that can't be read again stays on screen" {
+    provide { ui.WindowHost } {
+        let s = with_text("one")
+        s.receive(.File(Got { path: "a.txt", id: 1, text: Text {}, trouble: "It is busy." }))
+        assert std.text.from_utf8_lossy(s.docs[0].text.whole()) == "one"
+        assert s.docs[0].trouble.is_empty() && s.docs[0].stamp == -1 && s.note.contains("It is busy.")
+    }
+}

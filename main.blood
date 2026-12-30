@@ -60,6 +60,12 @@ pub fn App.receive(mut s: App, move got: Found) {
             let .Some(i) = s.tab_of(id) else { return }
             let again = !s.docs[i].loading
             if again && s.docs[i].dirty() { s.say_so("${s.docs[i].name} changed on disk too. Saving replaces that version."); return }
+            if again && !trouble.is_empty() && s.docs[i].trouble.is_empty() {
+                // Something else may be writing it right now. Any other stamp than this has it tried again.
+                s.docs[i].stamp = -1
+                s.say_so("${s.docs[i].name} can't be read again. $trouble")
+                return
+            }
             s.docs[i].fill(encoding, lossy, move text)
             s.docs[i].stamp = stamp
             if trouble.is_empty() { s.remember(path) } else { s.docs[i].trouble = move trouble }
