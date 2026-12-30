@@ -1,0 +1,178 @@
+/// Bloodypad's colors, lettering, drawn icons and springs.
+namespace bloodypad
+
+pub struct Palette {
+    pub strip: ui.Color, pub page: ui.Color, pub card: ui.Color, pub plate: ui.Color, pub edge: ui.Color, pub hover: ui.Color, pub press: ui.Color
+    pub ink: ui.Color, pub soft: ui.Color, pub faint: ui.Color
+    pub red: ui.Color, pub link: ui.Color, pub select: ui.Color, pub found: ui.Color, pub here: ui.Color
+    pub keyword: ui.Color, pub string: ui.Color, pub number: ui.Color, pub kind: ui.Color, pub func: ui.Color, pub comment: ui.Color
+    pub add: ui.Color, pub del: ui.Color
+}
+
+/// Filled buttons and the blood itself, the same in light and dark.
+const BLOOD: u32 = 0xD51F39
+const BLOOD_OVER: u32 = 0xBE1A32
+const BLOOD_DOWN: u32 = 0x9E142A
+
+fn blend(a: u32, b: u32, t: f32) -> ui.Color { ui.Color.from_rgb(a, 1.0).mix_srgb(ui.Color.from_rgb(b, 1.0), t) }
+
+/// The colors at `t` between light, 0, and dark, 1. Everything that holds the page is a plain gray,
+/// so that the red is kept for what is alive: the caret, a link, a page that is not saved.
+pub fn palette(t: f32) -> Palette {
+    Palette {
+        strip: blend(0xEFEFEF, 0x0A0A0A, t), page: blend(0xFFFFFF, 0x111111, t), card: blend(0xFFFFFF, 0x191919, t), plate: blend(0xF5F5F5, 0x1B1B1B, t)
+        edge: blend(0xDFDFDF, 0x282828, t), hover: blend(0xE5E5E5, 0x292929, t), press: blend(0xD9D9D9, 0x363636, t)
+        ink: blend(0x1A1A1A, 0xEDEDED, t), soft: blend(0x6A6A6A, 0x9C9C9C, t), faint: blend(0xACACAC, 0x696969, t)
+        red: blend(0xD51F39, 0xEB2F49, t), link: blend(0xC11A33, 0xFF5468, t), select: blend(0xF7D9DD, 0x4A1F27, t)
+        found: blend(0xFFE9B8, 0x453815, t), here: blend(0xFFC64D, 0x8A6718, t)
+        keyword: blend(0xC01A34, 0xF4687A, t), string: blend(0x8F5B0A, 0xDCBA82, t), number: blend(0xA8481F, 0xE09C70, t), kind: blend(0x24649C, 0x88B6DC, t)
+        func: blend(0x6A4595, 0xBFA9E3, t), comment: blend(0x757575, 0x7E7E7E, t), add: blend(0x2C7A3F, 0x86C98F, t), del: blend(0xC01A34, 0xF4687A, t)
+    }
+}
+
+pub fn Palette.of(p: Palette, ink: Ink) -> ui.Color {
+    match ink {
+        .Text => p.ink, .Soft => p.soft, .Faint => p.faint, .Accent => p.red, .Link => p.link, .Keyword => p.keyword, .Str => p.string
+        .Number => p.number, .Type => p.kind, .Func => p.func, .Comment => p.comment, .Add => p.add, .Del => p.del
+    }
+}
+
+/// Registers the lettering: Sitka, made for reading on screens, for prose, and Consolas for code.
+/// Both come with Windows, which stands in with its own face should either be missing.
+/// The italics of Sitka come later, from `Meter.size_of`.
+fn fonts(mut sh: ui.Window) needs { ui.WindowHost } {
+    let _ = sh.font(PROSE, "Sitka Text", 0)
+    let _ = sh.font(PROSE_BOLD, "Sitka Text", 3)
+    let _ = sh.font(MONO, "Consolas", 0)
+    let _ = sh.font(MONO_BOLD, "Consolas", 3)
+    // By its file, because looking a font up by its full name reads every font on the computer.
+    if !sh.font(MONO_ITALIC, "C:\\Windows\\Fonts\\consolai.ttf", 0) { let _ = sh.font(MONO_ITALIC, "Consolas", 0) }
+    let _ = sh.font(TITLE, "Sitka Heading", 3)
+    let _ = sh.font(LABEL, "Segoe UI", 0)
+    let _ = sh.font(LABEL_BOLD, "Segoe UI", 2)
+}
+
+// Motion
+
+/// A value on its way somewhere, with the speed it already has.
+@derive(Copy)
+pub struct Spring {
+    pub x: f32 = 0.0
+    pub v: f32 = 0.0
+    pub to: f32 = 0.0
+}
+
+pub fn Spring.at(x: f32) -> Spring { Spring { x, to: x } }
+
+/// Moves for `dt` seconds. `speed` is how eager it is and `bounce` how much it overshoots, from 0.
+pub fn Spring.step(mut s: Spring, dt: f32, speed: f32, bounce: f32 = 0.0) -> bool {
+    if s.x == s.to && s.v == 0.0 { return false }
+    let left = dt
+    while left > 0.0 {
+        let h = std.f32.min(left, 0.004)
+        s.v += ((s.to - s.x) * speed * speed - s.v * 2.0 * speed * (1.0 - bounce)) * h
+        s.x += s.v * h
+        left -= h
+    }
+    if std.f32.abs(s.x - s.to) < 0.002 && std.f32.abs(s.v) < 0.02 { s.x = s.to; s.v = 0.0 }
+    true
+}
+
+pub fn Spring.land(mut s: Spring) { s.x = s.to; s.v = 0.0 }
+
+pub fn clamp01(x: f32) -> f32 { std.f32.clamp(x, 0.0, 1.0) }
+
+// Drawing
+
+/// Puts `body` at a fixed spot inside a `stack`.
+fn place(mut v: ui.View<Msg>, key: str, x: f32, y: f32, w: f32, h: f32, body: |mut ui.View<Msg>| -> ()) {
+    v.col(key, ui.Box { w: .Fixed(x + w), h: .Fixed(y + h), pad: ui.Insets { left: x, top: y } }) { mut v =>
+        v.stack("at", ui.Box { w: .Fixed(w), h: .Fixed(h) }, body)
+    }
+}
+
+fn block(mut v: ui.View<Msg>, x: f32, y: f32, w: f32, h: f32, fill: ui.Color, radius: f32 = 0.0) {
+    if w > 0.0 && h > 0.0 { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, y, w, h), fill, radius }) }
+}
+
+/// One line of lettering in a box, centered up and down, cut short with "…" when it does not fit.
+fn say(mut v: ui.View<Msg>, text: str, x: f32, y: f32, w: f32, h: f32, size: f32, face: u8, color: ui.Color, align: ui.TextAlign = .Left) {
+    // Lettering in a box much taller than itself would be taken for a paragraph.
+    let tall = std.f32.min(h, size * 2.0)
+    let _ = v.paint_text(text, ui.PaintText { at: ui.Rect.new(x, y + (h - tall) / 2.0, w, tall), color, font: ui.Font.aligned(size, face, align), trim_cap: true })
+}
+
+@derive(Copy, Eq)
+pub enum Glyph { Close, Minimize, Maximize, Restore, Plus, Search, Sun, Moon, Up, Down, Page, Folder, Clock, Check, Swap }
+
+priv fn path(mut c: ui.canvas.Ctx, side: f32, st: ui.canvas.StrokeStyle, points: [f32]) {
+    let i: u64 = 0
+    while i + 3 < points.len() {
+        c.line(ui.canvas.Pt.new(points[i] * side, points[i + 1] * side), ui.canvas.Pt.new(points[i + 2] * side, points[i + 3] * side), st)
+        i += 2
+    }
+}
+
+fn glyph(mut v: ui.View<Msg>, key: str, g: Glyph, side: f32, color: ui.Color, weight: f32 = 1.3) {
+    v.canvas_static(key, ui.Size { w: side, h: side }) { mut c =>
+        let st = ui.canvas.StrokeStyle { width: weight, ink: color, caps: 1 }
+        let mid = ui.canvas.Pt.new(0.5 * side, 0.5 * side)
+        match g {
+            .Close => { path(mut c, side, st, [0.22, 0.22, 0.78, 0.78]); path(mut c, side, st, [0.78, 0.22, 0.22, 0.78]) }
+            .Minimize => path(mut c, side, st, [0.18, 0.5, 0.82, 0.5])
+            .Maximize => path(mut c, side, st, [0.2, 0.2, 0.8, 0.2, 0.8, 0.8, 0.2, 0.8, 0.2, 0.2])
+            .Restore => {
+                path(mut c, side, st, [0.14, 0.34, 0.66, 0.34, 0.66, 0.86, 0.14, 0.86, 0.14, 0.34])
+                path(mut c, side, st, [0.34, 0.34, 0.34, 0.14, 0.86, 0.14, 0.86, 0.66, 0.66, 0.66])
+            }
+            .Plus => { path(mut c, side, st, [0.5, 0.18, 0.5, 0.82]); path(mut c, side, st, [0.18, 0.5, 0.82, 0.5]) }
+            .Search => {
+                c.arc(ui.canvas.Pt.new(0.43 * side, 0.43 * side), 0.27 * side, 0.0, 6.2832, st)
+                path(mut c, side, st, [0.63, 0.63, 0.85, 0.85])
+            }
+            .Sun => {
+                c.arc(mid, 0.19 * side, 0.0, 6.2832, st)
+                for k in 0..8u64 {
+                    let (sin, cos) = std.f32.sin_cos(k.to_f32() * 0.7854)
+                    c.line(ui.canvas.Pt.new((0.5 + cos * 0.33) * side, (0.5 + sin * 0.33) * side), ui.canvas.Pt.new((0.5 + cos * 0.42) * side, (0.5 + sin * 0.42) * side), st)
+                }
+            }
+            .Moon => {
+                c.arc(mid, 0.34 * side, 0.55, 4.16, st)
+                c.arc(ui.canvas.Pt.new(0.72 * side, 0.28 * side), 0.40 * side, 1.40, 3.31, st)
+            }
+            .Up => path(mut c, side, st, [0.22, 0.62, 0.5, 0.36, 0.78, 0.62])
+            .Down => path(mut c, side, st, [0.22, 0.38, 0.5, 0.64, 0.78, 0.38])
+            .Page => {
+                path(mut c, side, st, [0.24, 0.12, 0.58, 0.12, 0.78, 0.32, 0.78, 0.88, 0.24, 0.88, 0.24, 0.12])
+                path(mut c, side, st, [0.58, 0.12, 0.58, 0.32, 0.78, 0.32])
+            }
+            .Folder => path(mut c, side, st, [0.1, 0.8, 0.9, 0.8, 0.9, 0.32, 0.48, 0.32, 0.38, 0.2, 0.1, 0.2, 0.1, 0.8])
+            .Clock => {
+                c.arc(mid, 0.38 * side, 0.0, 6.2832, st)
+                path(mut c, side, st, [0.5, 0.28, 0.5, 0.52, 0.66, 0.6])
+            }
+            .Check => path(mut c, side, st, [0.2, 0.52, 0.42, 0.74, 0.8, 0.28])
+            .Swap => { path(mut c, side, st, [0.2, 0.36, 0.8, 0.36, 0.64, 0.2]); path(mut c, side, st, [0.8, 0.64, 0.2, 0.64, 0.36, 0.8]) }
+        }
+    }
+    v.decorative()
+}
+
+/// A drop of blood filling a box `side` wide and tall.
+fn drop_shape(mut c: ui.canvas.Ctx, x: f32, y: f32, side: f32, color: ui.Color) {
+    let r = side * 0.30
+    let cx = x + side * 0.5
+    let cy = y + side * 0.66
+    c.line(ui.canvas.Pt.new(cx - 0.01, cy), ui.canvas.Pt.new(cx + 0.01, cy), ui.canvas.StrokeStyle { width: r * 2.0, ink: color, caps: 1 })
+    // Straight sides that meet the circle where they touch it.
+    let top = y + side * 0.06
+    let h = cy - top
+    let sin = r / h
+    let cos = std.f32.sqrt(1.0 - sin * sin)
+    let tip = ui.canvas.Pt.new(cx, top)
+    let left = ui.canvas.Pt.new(cx - r * cos, cy - r * sin)
+    let right = ui.canvas.Pt.new(cx + r * cos, cy - r * sin)
+    c.tri_solid(tip, right, left, color, 0)
+    c.tri_solid(left, right, ui.canvas.Pt.new(cx, cy), color, 0)
+}
