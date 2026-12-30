@@ -626,3 +626,14 @@ test "the scrollbar stops between lines" {
         assert s.docs[0].top == 100 && s.docs[0].off > 0.0
     }
 }
+
+test "matching capitals" {
+    provide { ui.WindowHost } {
+        let s = with_text("Cat cat")
+        told(mut s, .Do(.Find))
+        told(mut s, .FindText("cat"))
+        assert s.find.places.len() == 2
+        told(mut s, .Do(.MatchCase))
+        assert s.find.places == [4]
+    }
+}
