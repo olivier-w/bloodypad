@@ -1,0 +1,413 @@
+/// Everything that changes a document or moves its caret, and taking it back.
+namespace bloodypad
+
+pub fn Doc.go(mut d: Doc, at: u64, extend: bool) {
+    d.caret = std.num.min(at, d.text.len())
+    if !extend { d.anchor = d.caret }
+    d.aim = .None
+}
+
+fn Doc.splice(mut d: Doc, from: u64, to: u64, with: [u8]) {
+    d.flows.truncate(d.text.line_at(from) / STRIDE + 1)
+    d.text.replace(from, to, with)
+    d.rev += 1
+    d.touched = true
+}
+
+/// Replaces a stretch of text and remembers how to undo it. The caret ends up after the new text.
+pub fn Doc.change(mut d: Doc, from: u64, to: u64, with: [u8], chained: bool) {
+    if from == to && with.is_empty() { return }
+    let came: Vec<u8> = []
+    came.push_bytes(with)
+    let step = Step { at: from, gone: d.text.take(from, to), came: move came, caret: d.caret, anchor: d.anchor, was: d.version, now: 0, chained }
+    d.splice(from, to, with)
+    d.version = d.rev
+    step.now = d.version
+    d.undo.push(move step)
+    d.redo = []
+    d.typed_ns = 0
+    d.go(from + with.len(), false)
+}
+
+/// Puts `with` in place of the selection. Letters typed in a row are undone together, a word at a time.
+pub fn Doc.insert(mut d: Doc, with: [u8], now_ns: u64) {
+    let from = d.from()
+    let to = d.to()
+    let n = d.undo.len()
+    let single = with.len() > 0 && with.len() <= 4 && with[0] != '\n' && with[0] != '\r'
+    if single && from == to && n > 0 && d.typed_ns > 0 && now_ns - d.typed_ns < 1_200_000_000 {
+        let last = d.undo[n - 1].at + d.undo[n - 1].came.len()
+        let m = d.undo[n - 1].came.len()
+        let after_space = m > 0 && d.undo[n - 1].came[m - 1] == ' '
+        if last == from && d.undo[n - 1].now == d.version && !(after_space && with[0] != ' ') {
+            d.splice(from, to, with)
+            d.version = d.rev
+            d.undo[n - 1].came.push_bytes(with)
+            d.undo[n - 1].now = d.version
+            d.go(from + with.len(), false)
+            d.typed_ns = now_ns
+            return
+        }
+    }
+    d.change(from, to, with, false)
+    if single { d.typed_ns = now_ns }
+}
+
+pub fn Doc.take_back(mut d: Doc) {
+    loop {
+        let .Some(step) = d.undo.try_pop() else { return }
+        d.splice(step.at, step.at + step.came.len(), step.gone.view_of())
+        d.version = step.was
+        d.caret = step.caret
+        d.anchor = step.anchor
+        d.aim = .None
+        d.typed_ns = 0
+        let more = step.chained
+        d.redo.push(move step)
+        if !more { return }
+    }
+}
+
+pub fn Doc.do_again(mut d: Doc) {
+    loop {
+        let .Some(step) = d.redo.try_pop() else { return }
+        d.splice(step.at, step.at + step.gone.len(), step.came.view_of())
+        d.version = step.now
+        d.go(step.at + step.came.len(), false)
+        d.typed_ns = 0
+        d.undo.push(move step)
+        let n = d.redo.len()
+        if n == 0 || !d.redo[n - 1].chained { return }
+    }
+}
+
+// Moving
+
+/// The place one character over from `at`.
+pub fn Doc.beside(d: Doc, at: u64, forward: bool) -> u64 {
+    if forward {
+        if at >= d.text.len() { return at }
+        let near = d.text.take(at, std.num.min(d.text.len(), at + 64))
+        return at + std.num.max(1u64, std.text.next_grapheme_bytes(near.view_of(), 0))
+    }
+    if at == 0 { return 0 }
+    let from = at - std.num.min(at, 64u64)
+    while from < at && d.text.byte(from) & 0xC0 == 0x80 { from += 1 }
+    let near = d.text.take(from, at)
+    from + std.text.prev_grapheme_bytes(near.view_of(), near.len())
+}
+
+/// 0 for space, 1 for letters and digits, 2 for line breaks, 3 for the rest.
+fn class_of(b: u8) -> u8 {
+    if b == '\n' || b == '\r' { 2 } else if b == ' ' || b == '\t' { 0 } else if wordy(b) || b == '_' { 1 } else { 3 }
+}
+
+pub fn Doc.next_word(d: Doc, from: u64) -> u64 {
+    let at = from
+    let n = d.text.len()
+    if at >= n { return n }
+    let c = class_of(d.text.byte(at))
+    if c == 2 { return d.beside(at, true) }
+    while at < n && class_of(d.text.byte(at)) == c { at += 1 }
+    while at < n && class_of(d.text.byte(at)) == 0 { at += 1 }
+    at
+}
+
+pub fn Doc.prev_word(d: Doc, from: u64) -> u64 {
+    let at = from
+    while at > 0 && class_of(d.text.byte(at - 1)) == 0 { at -= 1 }
+    if at == 0 { return 0 }
+    let c = class_of(d.text.byte(at - 1))
+    if c == 2 { return if at == from { d.beside(at, false) } else { at } }
+    while at > 0 && class_of(d.text.byte(at - 1)) == c { at -= 1 }
+    at
+}
+
+/// The word around `at`, for a double click.
+pub fn Doc.word_at(d: Doc, at: u64) -> (u64, u64) {
+    let n = d.text.len()
+    let c: u8 = if at < n && class_of(d.text.byte(at)) != 2 { class_of(d.text.byte(at)) } else if at > 0 { class_of(d.text.byte(at - 1)) } else { return (at, at) }
+    if at > 0 && c != 1 && class_of(d.text.byte(at - 1)) == 1 { c = 1 }
+    if c == 2 { return (at, at) }
+    let from = at
+    let to = at
+    while from > 0 && class_of(d.text.byte(from - 1)) == c { from -= 1 }
+    while to < n && class_of(d.text.byte(to)) == c { to += 1 }
+    (from, to)
+}
+
+// Typing
+
+pub fn Doc.erase(mut d: Doc, forward: bool, word: bool) {
+    let from = d.from()
+    let to = d.to()
+    if from == to {
+        if forward { to = if word { d.next_word(to) } else { d.beside(to, true) } }
+        else if !word && d.unindent_mark() { return }
+        else { from = if word { d.prev_word(from) } else { d.beside(from, false) } }
+    }
+    d.change(from, to, [], false)
+}
+
+/// Backspace right after an empty list mark takes the whole mark away.
+fn Doc.unindent_mark(mut d: Doc) -> bool {
+    if !d.dressed { return false }
+    let line = d.text.line_at(d.caret)
+    let start = d.text.start(line)
+    let text = d.line_text(line)
+    let s = shape_of(text)
+    if (s.block != .Bullet && s.block != .Task) || s.body != text.len() || d.caret != start + s.body { return false }
+    d.change(start + s.lead, d.caret, [], false)
+    true
+}
+
+/// Enter: keeps the indentation, and carries a list on to its next item.
+pub fn Doc.new_line(mut d: Doc) {
+    let line = d.text.line_at(d.from())
+    let start = d.text.start(line)
+    let text = d.line_text(line)
+    let col = d.from() - start
+    let with = d.eol()
+    let s = if d.dressed { shape_of(text) } else { Shape { body: indent_of(text) } }
+    let listed = s.block == .Bullet || s.block == .Task || s.block == .Ordered || s.quote > 0
+    if listed && s.body == text.len() && col == text.len() && d.from() == d.to() {
+        // Enter on an empty item ends the list.
+        d.change(start, start + col, [], false)
+        return
+    }
+    if listed && col >= s.body {
+        with.push(text[0..s.lead])
+        if s.block == .Bullet { with.push(text[s.lead..s.lead + 2]) }
+        if s.block == .Task { with.push("${text[s.lead..s.lead + 2]}[ ] ") }
+        if s.block == .Ordered {
+            let j = s.lead
+            while std.text.is_ascii_digit(text.byte(j)) { j += 1 }
+            let n = text[s.lead..j].parse_u64() ?? 0
+            with.push("${n + 1}${text[j..j + 1]} ")
+        }
+    } else if !listed {
+        with.push(text[0..std.num.min(indent_of(text), col)])
+    }
+    d.change(d.from(), d.to(), with, false)
+}
+
+/// The spaces or tab that one press of Tab adds.
+fn Doc.unit(d: Doc) -> str {
+    if d.dressed { return "  " }
+    // Follow what the file already does.
+    let seen: u64 = 0
+    for i in 0..std.num.min(d.text.lines(), 200u64) {
+        let at = d.text.start(i)
+        if at >= d.text.end(i) { continue }
+        if d.text.byte(at) == '\t' { return "\t" }
+        if d.text.byte(at) == ' ' {
+            while at < d.text.end(i) && d.text.byte(at) == ' ' { at += 1; seen += 1 }
+            break
+        }
+    }
+    if seen == 2 { "  " } else { "    " }
+}
+
+/// Tab and Shift+Tab: move the selected lines in or out, or just put in a tab.
+pub fn Doc.indent(mut d: Doc, out: bool) {
+    let unit = d.unit()
+    let first = d.text.line_at(d.from())
+    let last = d.text.line_at(d.to())
+    if last > first && d.to() == d.text.start(last) { last -= 1 }
+    let listed = d.dressed && first == last && { let s = shape_of(d.line_text(first)); s.block == .Bullet || s.block == .Task || s.block == .Ordered }
+    if !out && first == last && !listed { d.change(d.from(), d.to(), unit, false); return }
+    let anchor = d.anchor
+    let caret = d.caret
+    let chained = false
+    let i = last + 1
+    while i > first {
+        i -= 1
+        let at = d.text.start(i)
+        if !out {
+            if at == d.text.end(i) { continue }
+            d.change(at, at, unit, chained)
+            chained = true
+            if anchor >= at && (anchor > at || first == last) { anchor += unit.len() }
+            if caret >= at && (caret > at || first == last) { caret += unit.len() }
+        } else {
+            let n: u64 = 0
+            if at < d.text.end(i) && d.text.byte(at) == '\t' { n = 1 } else {
+                while n < std.num.max(2u64, unit.len()) && at + n < d.text.end(i) && d.text.byte(at + n) == ' ' { n += 1 }
+            }
+            if n == 0 { continue }
+            d.change(at, at + n, [], chained)
+            chained = true
+            if anchor > at { anchor -= std.num.min(n, anchor - at) }
+            if caret > at { caret -= std.num.min(n, caret - at) }
+        }
+    }
+    d.caret = caret
+    d.anchor = anchor
+}
+
+/// Ctrl+B and friends: puts `mark` on both sides of the selection, or takes it off again.
+pub fn Doc.wrap_in(mut d: Doc, mark: str) {
+    let from = d.from()
+    let to = d.to()
+    if from == to {
+        let (a, b) = d.word_at(from)
+        if a < b && class_of(d.text.byte(a)) == 1 { from = a; to = b }
+    }
+    let n = mark.len()
+    let around = from >= n && to + n <= d.text.len() && std.bytes.eq(d.text.take(from - n, from).view_of(), mark) && std.bytes.eq(d.text.take(to, to + n).view_of(), mark)
+    if around {
+        d.change(to, to + n, [], false)
+        d.change(from - n, from, [], true)
+        d.anchor = from - n
+        d.caret = to - n
+    } else {
+        d.change(to, to, mark, false)
+        d.change(from, from, mark, true)
+        d.anchor = from + n
+        d.caret = to + n
+    }
+}
+
+/// Moves the selected lines up or down past their neighbor.
+pub fn Doc.shift_lines(mut d: Doc, down: bool) {
+    let first = d.text.line_at(d.from())
+    let last = d.text.line_at(d.to())
+    if (down && last + 1 >= d.text.lines()) || (!down && first == 0) { return }
+    let a = if down { first } else { first - 1 }
+    let mid = if down { last + 1 } else { first }
+    let z = if down { last + 1 } else { last }
+    let from = d.text.start(a)
+    let upper = d.text.take(from, d.text.end(mid - 1))
+    let gap = d.text.take(d.text.end(mid - 1), d.text.start(mid))
+    let lower = d.text.take(d.text.start(mid), d.text.end(z))
+    let caret = d.caret
+    let anchor = d.anchor
+    let to = d.text.end(z)
+    let moved = if down { lower.len() + gap.len() } else { upper.len() + gap.len() }
+    let with = lower.clone()
+    with.append_copy(gap)
+    with.append_copy(upper)
+    d.change(from, to, with.view_of(), false)
+    d.caret = if down { caret + moved } else { caret - moved }
+    d.anchor = if down { anchor + moved } else { anchor - moved }
+}
+
+/// Ticks or clears the checkbox on `line`.
+pub fn Doc.tick_box(mut d: Doc, line: u64) {
+    let s = shape_of(d.line_text(line))
+    if s.block != .Task { return }
+    let at = d.text.start(line) + s.lead + 3
+    let caret = d.caret
+    let anchor = d.anchor
+    d.change(at, at + 1, if s.done { " " } else { "x" }, false)
+    d.caret = caret
+    d.anchor = anchor
+}
+
+/// `text` with every line break the way this document writes them.
+pub fn Doc.with_breaks(d: Doc, text: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(text.len() + 16)
+    let eol = d.eol()
+    let i: u64 = 0
+    while i < text.len() {
+        let j = std.bytes.find_byte2(text, i, text.len(), '\r', '\n')
+        out.push_bytes(text[i..j])
+        if j < text.len() {
+            out.push_str(eol)
+            if text[j] == '\r' && j + 1 < text.len() && text[j + 1] == '\n' { j += 1 }
+        }
+        i = j + 1
+    }
+    out
+}
+
+/// Rewrites every line break as CRLF or LF.
+pub fn Doc.set_breaks(mut d: Doc, crlf: bool) {
+    if d.crlf == crlf { return }
+    d.crlf = crlf
+    let line = d.text.line_at(d.caret)
+    let col = d.caret - d.text.start(line)
+    let all = d.text.take(0, d.text.len())
+    let with = d.with_breaks(all.view_of())
+    if std.bytes.eq(with.view_of(), all.view_of()) { return }
+    d.change(0, d.text.len(), with.view_of(), false)
+    d.go(d.text.start(line) + col, false)
+}
+
+// Finding
+
+fn fold(b: u8) -> u8 { std.text.ascii_lower(b) }
+
+/// Where `needle` next appears at or after `from`, and before `until`.
+pub fn Doc.find(d: Doc, needle: [u8], from: u64, until: u64, exact: bool) -> Option<u64> {
+    let k = needle.len()
+    let n = std.num.min(until, d.text.len())
+    if k == 0 { return .None }
+    let low = fold(needle[0])
+    let high = std.text.ascii_upper(needle[0])
+    if exact { low = needle[0]; high = needle[0] }
+    let i = from
+    while i + k <= n {
+        // Look for the first letter in one unbroken stretch at a time.
+        let (part, base) = d.text.stretch(i, n)
+        let hit = std.bytes.find_byte2(part, i - base, part.len(), low, high)
+        if hit == part.len() { i = base + part.len(); continue }
+        i = base + hit
+        if i + k > n { return .None }
+        let j: u64 = 1
+        while j < k {
+            let b = d.text.byte(i + j)
+            if b != needle[j] && (exact || fold(b) != fold(needle[j])) { break }
+            j += 1
+        }
+        if j == k { return .Some(i) }
+        i += 1
+    }
+    .None
+}
+
+/// Every place `needle` appears, up to `most` of them.
+pub fn Doc.find_all(d: Doc, needle: [u8], exact: bool, most: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let at: u64 = 0
+    while out.len() < most {
+        let .Some(i) = d.find(needle, at, d.text.len(), exact) else { break }
+        out.push(i)
+        at = i + needle.len()
+    }
+    out
+}
+
+/// Replaces everything at `places`, each as long as `size`, in one step.
+pub fn Doc.replace_all(mut d: Doc, places: Vec<u64>, size: u64, with: [u8]) {
+    if places.is_empty() { return }
+    let first = places[0]
+    let end = places[places.len() - 1] + size
+    let out: Vec<u8> = []
+    let at = first
+    for p in places {
+        d.text.append_to(at, p, mut out)
+        out.push_bytes(with)
+        at = p + size
+    }
+    d.change(first, end, out.view_of(), false)
+}
+
+pub fn Doc.count_words(mut d: Doc) -> u64 {
+    if d.words_rev == d.rev { return d.words }
+    let words: u64 = 0
+    let inside = false
+    let at: u64 = 0
+    while at < d.text.len() {
+        let (part, base) = d.text.stretch(at, d.text.len())
+        for i in at - base..part.len() {
+            let gap = part[i] <= ' '
+            if !gap && !inside { words += 1 }
+            inside = !gap
+        }
+        at = base + part.len()
+    }
+    d.words = words
+    d.words_rev = d.rev
+    words
+}

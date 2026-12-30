@@ -1,0 +1,153 @@
+namespace bloodypad
+
+/// A document from text where `|` is the caret and `^`, if there, the other end of the selection.
+fn doc(s: str, name: str) -> Doc {
+    let d = Doc { id: 1 }
+    d.named(name)
+    let raw: Vec<u8> = []
+    let caret: Option<u64> = .None
+    let anchor: Option<u64> = .None
+    for c in std.bytes.of_str(s) {
+        if c == '|' { caret = .Some(raw.len()) } else if c == '^' { anchor = .Some(raw.len()) } else { raw.push(c) }
+    }
+    d.fill(.Utf8, false, Text.of(move raw))
+    d.caret = caret ?? 0
+    d.anchor = anchor ?? d.caret
+    d
+}
+
+fn look(d: Doc) -> str {
+    let out = d.text.take(0, d.text.len())
+    let hi = d.to()
+    let lo = d.from()
+    let s = std.text.from_utf8_lossy(out.view_of())
+    if lo == hi { return "${s[0..lo]}|${s[lo..]}" }
+    let (a, b) = if d.caret == hi { ("^", "|") } else { ("|", "^") }
+    "${s[0..lo]}$a${s[lo..hi]}$b${s[hi..]}"
+}
+
+test "typing is undone a word at a time" {
+    let d = doc("|", "a.txt")
+    let t: u64 = 1
+    for c in ["o", "n", "e", " ", "t", "w", "o"] { d.insert(c, t); t += 1000 }
+    assert look(d) == "one two|" && d.dirty()
+    d.take_back()
+    assert look(d) == "one |"
+    d.take_back()
+    assert look(d) == "|" && !d.dirty()
+    d.do_again()
+    d.do_again()
+    assert look(d) == "one two|"
+}
+
+test "undo restores what was selected" {
+    let d = doc("a ^bold| c", "a.md")
+    d.wrap_in("**")
+    assert look(d) == "a **^bold|** c"
+    d.wrap_in("**")
+    assert look(d) == "a ^bold| c"
+    d.take_back()
+    d.take_back()
+    assert look(d) == "a ^bold| c" && !d.dirty()
+}
+
+test "words and characters" {
+    let d = doc("foo_bar  baz, né\r\nnext|", "a.txt")
+    assert d.next_word(0) == 9
+    assert d.prev_word(9) == 0
+    assert d.word_at(1) == (0, 7)
+    let eol = d.text.end(0)
+    assert d.beside(eol, true) == eol + 2
+    assert d.beside(eol + 2, false) == eol
+    assert d.beside(eol, false) == eol - 2
+    d.go(eol + 2, false)
+    d.erase(false, false)
+    assert d.text.lines() == 1
+}
+
+test "lists carry on" {
+    let d = doc("- one|", "a.md")
+    d.crlf = false
+    d.new_line()
+    assert look(d) == "- one\n- |"
+    d.new_line()
+    assert look(d) == "- one\n|"
+    let n = doc("  9. nine|", "a.md")
+    n.crlf = false
+    n.new_line()
+    assert look(n) == "  9. nine\n  10. |"
+    let t = doc("- [x] did|", "a.md")
+    t.crlf = false
+    t.new_line()
+    assert look(t) == "- [x] did\n- [ ] |"
+    t.tick_box(0)
+    assert look(t) == "- [ ] did\n- [ ] |"
+    let c = doc("    if x:|", "a.py")
+    c.crlf = false
+    c.new_line()
+    assert look(c) == "    if x:\n    |"
+}
+
+test "indenting and moving lines" {
+    let d = doc("^a\nb\n|c", "a.py")
+    d.indent(false)
+    assert look(d) == "^    a\n    b\n|c"
+    d.indent(true)
+    assert look(d) == "^a\nb\n|c"
+    let m = doc("one\ntwo|\nthree", "a.txt")
+    m.shift_lines(true)
+    assert look(m) == "one\nthree\ntwo|"
+    m.shift_lines(false)
+    m.shift_lines(false)
+    assert look(m) == "two|\none\nthree"
+}
+
+test "finding and replacing" {
+    let d = doc("Cat cat CAT|", "a.txt")
+    assert d.find_all("cat", false, 99) == [0, 4, 8]
+    assert d.find_all("cat", true, 99) == [4]
+    // Across the gap the last edit left.
+    d.go(5, false)
+    d.insert("x", 0)
+    assert d.find_all("cxat", false, 9) == [4]
+    d.take_back()
+    d.replace_all(d.find_all("cat", false, 99), 3, "dog!")
+    assert std.bytes.eq(d.text.take(0, d.text.len()).view_of(), "dog! dog! dog!")
+    d.take_back()
+    assert std.bytes.eq(d.text.take(0, d.text.len()).view_of(), "Cat cat CAT")
+    assert d.count_words() == 3
+}
+
+test "line breaks" {
+    let d = doc("a\r\nb\nc|", "a.txt")
+    assert d.crlf
+    d.set_breaks(false)
+    assert look(d) == "a\nb\nc|"
+    assert std.bytes.eq(d.with_breaks("x\r\ny\rz").view_of(), "x\ny\nz")
+}
+
+test "random editing can always be undone" {
+    let seed: u64 = 11
+    let d = doc("- alpha\n- beta\n\ngamma |delta\n", "a.md")
+    let start = d.text.take(0, d.text.len())
+    for round in 0..600u64 {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407)
+        let r = seed >> 35
+        d.go((r >> 5) % (d.text.len() + 1), r % 3 == 0)
+        match r % 11 {
+            0 => d.erase(false, false), 1 => d.erase(true, true), 2 => d.new_line(), 3 => d.indent(false), 4 => d.indent(true)
+            5 => d.wrap_in("*"), 6 => d.shift_lines(true), 7 => d.shift_lines(false), 8 => d.take_back(), 9 => d.insert("né", round), _ => d.insert("x", round)
+        }
+    }
+    for _ in 0..2000u64 { d.take_back() }
+    assert d.text.take(0, d.text.len()) == start
+    assert !d.dirty()
+}
+
+test "file kinds" {
+    assert kind_of("README.md").0 == .Prose
+    assert kind_of("notes.TXT").0 == .Plain
+    assert kind_of("main.rs") == (.Code, "rs")
+    assert kind_of("Makefile").0 == .Plain
+    assert last_part("C:\\a\\b.txt") == "b.txt" && folder_of("C:\\a\\b.txt") == "C:\\a" && folder_of("C:\\b.txt") == "C:\\"
+}
