@@ -72,7 +72,7 @@ pub enum Sheet { None, Close(u64), Quit }
 pub struct About { pub id: u64 = 0, pub rev: u64 = 0 }
 
 @derive(Copy)
-pub struct Back { pub caret: u64 = 0, pub top: u64 = 0, pub off: f32 = 0.0 }
+pub struct Back { pub caret: u64 = 0, pub anchor: u64 = 0, pub top: u64 = 0, pub off: f32 = 0.0 }
 
 @derive(Copy, Eq)
 pub struct Was { pub id: u64 = 0, pub caret: u64 = 0, pub rev: u64 = 0 }

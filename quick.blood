@@ -12,7 +12,7 @@ fn shown_items(n: u64) -> f32 { std.num.min(n, MOST_ITEMS).to_f32() }
 fn App.open_quick(mut s: App, text: str) {
     let d = s.docs[s.tab]
     // When it is open already, the caret may be on a line that is only being tried out.
-    if !s.quick.open { s.quick.back = Back { caret: d.caret, top: d.top, off: d.off } }
+    if !s.quick.open { s.quick.back = Back { caret: d.caret, anchor: d.anchor, top: d.top, off: d.off } }
     let folder = if d.path.is_empty() { if s.recents.is_empty() { "" } else { folder_of(s.recents[0]) } } else { folder_of(d.path) }
     if !folder.is_empty() {
         if folder != s.quick.folder { s.quick.names = [] }
@@ -42,6 +42,7 @@ fn App.undo_peek(mut s: App) {
     if !s.quick.text.starts_with(":") { return }
     let back = s.quick.back
     s.docs[s.tab].go(back.caret, false)
+    s.docs[s.tab].anchor = back.anchor
     s.docs[s.tab].top = back.top
     s.docs[s.tab].off = back.off
 }

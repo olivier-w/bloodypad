@@ -378,3 +378,14 @@ test "asking for a line twice still goes back" {
         assert s.docs[0].caret == 0
     }
 }
+
+test "going nowhere keeps the selection" {
+    provide { ui.WindowHost } {
+        let s = with_text("a\nb\nc")
+        told(mut s, .Do(.SelectAll))
+        told(mut s, .Do(.GoLine))
+        told(mut s, .QuickText(":2"))
+        told(mut s, .Do(.Dismiss))
+        assert s.docs[0].from() == 0 && s.docs[0].to() == 5
+    }
+}
