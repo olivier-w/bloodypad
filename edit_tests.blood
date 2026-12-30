@@ -339,3 +339,15 @@ test "adding an item numbers the rest again" {
     other.new_line()
     assert look(other) == "1. a\n2. |\n1. b"
 }
+
+test "a file read again keeps the caret on a character" {
+    let d = doc("abcd|", "a.txt")
+    d.fill(.Utf8, false, Text.of(std.bytes.of_str("abc血x")))
+    assert look(d) == "abc|血x"
+    d.go(3, false)
+    d.fill(.Utf8, false, Text.of(std.bytes.of_str("ab\r\nx")))
+    assert look(d) == "ab|\r\nx"
+    d.go(6, false)
+    d.fill(.Utf8, false, Text.of(std.bytes.of_str("x")))
+    assert look(d) == "x|"
+}

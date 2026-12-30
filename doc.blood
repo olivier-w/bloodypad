@@ -125,7 +125,7 @@ pub fn Doc.fill(mut d: Doc, encoding: Encoding, lossy: bool, move text: Text) {
     d.crlf = first_break_is_crlf(d.text)
     d.loading = false
     d.trouble = ""
-    d.caret = std.num.min(d.caret, d.text.len())
+    d.caret = d.snap(d.caret)
     d.anchor = d.caret
     d.top = std.num.min(d.top, d.text.lines() - 1)
     d.undo = []
@@ -135,6 +135,14 @@ pub fn Doc.fill(mut d: Doc, encoding: Encoding, lossy: bool, move text: Text) {
     d.version = d.rev
     d.saved = d.version
     d.touched = d.touched && d.caret > 0
+}
+
+/// `at`, or the nearest place before it that is not inside a character or a line break.
+pub fn Doc.snap(d: Doc, at: u64) -> u64 {
+    let i = std.num.min(at, d.text.len())
+    while i > 0 && i < d.text.len() && d.text.byte(i) & 0xC0 == 0x80 { i -= 1 }
+    if i > 0 && i < d.text.len() && d.text.byte(i) == '\n' && d.text.byte(i - 1) == '\r' { i -= 1 }
+    i
 }
 
 fn first_break_is_crlf(t: Text) -> bool {
