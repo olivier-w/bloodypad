@@ -194,3 +194,14 @@ test "a file that arrives closes the list" {
         assert !s.quick.open && s.tab == 1
     }
 }
+
+test "changing tabs closes the list" {
+    provide { ui.WindowHost } {
+        let s = with_text("one")
+        told(mut s, .Do(.New))
+        told(mut s, .Do(.Quick))
+        assert s.quick.open
+        told(mut s, .Do(.NextTab))
+        assert !s.quick.open && s.tab == 0
+    }
+}

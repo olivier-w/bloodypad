@@ -729,6 +729,7 @@ fn App.perform(mut s: App, mut m: Meter, asked: Action, move cmds: ui.Cmds<Msg>)
     let ready = !s.docs[i].loading && s.docs[i].trouble.is_empty()
     if (a == .FindNext || a == .FindPrev) && s.find.text.is_empty() { a = .Find }
     if s.sheet != .None && a != .Dismiss && a != .SaveIt && a != .DropIt && a != .Minimize && a != .Maximize { return cmds }
+    if a == .New || a == .Close || a == .NextTab || a == .PrevTab { s.shut_quick(mut m) }
     match a {
         .New => {
             s.docs.push(Doc { id: s.next_id })
