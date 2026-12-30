@@ -391,7 +391,7 @@ fn tab(mut v: ui.View<Msg>, s: App, p: Palette, i: u64) {
                 block(mut v, 2.0, STRIP - 6.0, w - 4.0, 6.0, p.page)
             } else if over { block(mut v, 3.0, 2.0, w - 6.0, STRIP - 11.0, p.hover, 7.0) }
             let room = w - 14.0 - (if w > 70.0 { 30.0 } else { 8.0 })
-            say(mut v, s.label(k), 14.0, 0.0, room, STRIP - 7.0, 13.0, if on { LABEL_BOLD } else { LABEL }, if on { p.ink } else { p.soft })
+            if room > 6.0 { say(mut v, s.label(k), 14.0, 0.0, room, STRIP - 7.0, 13.0, if on { LABEL_BOLD } else { LABEL }, if on { p.ink } else { p.soft }) }
             if (on || over) && w > 70.0 && (over || drop < 0.02) {
                 place(mut v, "shut", w - 28.0, 6.0, 21.0, 21.0) { mut v =>
                     v.row("hit", ui.Box { w: .Fixed(21.0), h: .Fixed(21.0), align: .Center, justify: .Center, style: v.style(ui.Style { radius: 6.0, hover_bg: .Some(p.press) }) }) { mut v => glyph(mut v, "x", .Close, 11.0, p.soft, 1.3) }

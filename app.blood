@@ -383,7 +383,7 @@ fn App.shift(mut s: App, mut m: Meter, dy: f32) needs { ui.WindowHost } {
 
 pub fn App.tab_width(s: App) -> f32 {
     let room = s.w - BUTTONS - 44.0 - 40.0 - 44.0 - 70.0
-    std.f32.clamp(room / s.docs.len().to_f32(), 46.0, 196.0)
+    std.f32.clamp(room / s.docs.len().to_f32(), 8.0, 196.0)
 }
 
 fn App.tick_tabs(mut s: App, dt: f32) -> bool {
