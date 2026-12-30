@@ -594,3 +594,15 @@ test "paths that are given are whole" {
         assert whole_path("C:\\no such\\file.txt") == "C:\\no such\\file.txt"
     }
 }
+
+test "leaving counts what is left" {
+    provide { ui.WindowHost } {
+        let s = with_text("one")
+        told(mut s, .Type("x"))
+        for _ in 0..2u64 { told(mut s, .Do(.New)); told(mut s, .Type("y")) }
+        s.quit()
+        assert s.more_unsaved() == 2
+        told(mut s, .Do(.DropIt))
+        assert s.more_unsaved() == 1
+    }
+}

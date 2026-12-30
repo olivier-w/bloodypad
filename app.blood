@@ -603,6 +603,13 @@ pub fn App.close(mut s: App, id: u64, sure: bool) {
     if same { s.stale = true } else { s.arrive = Spring { x: 0.0, to: 1.0 }; s.show(now) }
 }
 
+/// How many pages will be asked about after the one on screen.
+pub fn App.more_unsaved(s: App) -> u64 {
+    let n: u64 = 0
+    if s.sheet == .Quit { for i in s.tab + 1..s.docs.len() { if s.docs[i].dirty() { n += 1 } } }
+    n
+}
+
 /// Puts the question away and stays.
 fn App.stay(mut s: App) {
     s.sheet = .None

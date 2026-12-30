@@ -147,7 +147,9 @@ fn sheet_view(mut v: ui.View<Msg>, s: App, p: Palette) {
         v.col("card", ui.Box { w: .Fixed(x + w), h: .Fixed(y + h), pad: ui.Insets { left: x, top: y }, style: v.style(ui.Style { opacity: t }) }) { mut v =>
             v.stack("at", ui.Box { w: .Fixed(w), h: .Fixed(h), style: card_style(mut v, p, 14.0) }) { mut v =>
                 say(mut v, "Save changes to ${d.name}?", 74.0, 24.0, w - 98.0, 30.0, 18.0, TITLE, p.ink)
-                say(mut v, "Without saving, what you wrote is lost.", 74.0, 54.0, w - 98.0, 22.0, 13.0, LABEL, p.soft)
+                let more = s.more_unsaved()
+                let next = if more == 0 { "" } else if more == 1 { " One more page after this." } else { " $more more pages after this." }
+                say(mut v, "Without saving, what you wrote is lost.$next", 74.0, 54.0, w - 98.0, 22.0, 13.0, LABEL, p.soft)
                 place(mut v, "drop", 24.0, 24.0, 40.0, 46.0) { mut v => v.canvas_static("shape", ui.Size { w: 40.0, h: 46.0 }) { mut c => drop_shape(mut c, 0.0, 2.0, 40.0, p.red) } }
                 word_button(mut v, "save", w - 24.0 - 88.0, h - 54.0, 88.0, 34.0, "Save", p, true, .Do(.SaveIt), true)
                 word_button(mut v, "lose", w - 24.0 - 88.0 - 10.0 - 106.0, h - 54.0, 106.0, 34.0, "Don't save", p, false, .Do(.DropIt), true)
