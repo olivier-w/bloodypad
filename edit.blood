@@ -295,6 +295,7 @@ pub fn Doc.wrap_in(mut d: Doc, mark: str) {
 pub fn Doc.shift_lines(mut d: Doc, down: bool) {
     let first = d.text.line_at(d.from())
     let last = d.text.line_at(d.to())
+    if last > first && d.to() == d.text.start(last) { last -= 1 }
     if (down && last + 1 >= d.text.lines()) || (!down && first == 0) { return }
     let a = if down { first } else { first - 1 }
     let mid = if down { last + 1 } else { first }
@@ -311,8 +312,9 @@ pub fn Doc.shift_lines(mut d: Doc, down: bool) {
     with.append_copy(gap)
     with.append_copy(upper)
     d.change(from, to, with.view_of(), false)
-    d.caret = if down { caret + moved } else { caret - moved }
-    d.anchor = if down { anchor + moved } else { anchor - moved }
+    // The last line may have no line break to stand after.
+    d.caret = if down { std.num.min(caret + moved, d.text.len()) } else { caret - moved }
+    d.anchor = if down { std.num.min(anchor + moved, d.text.len()) } else { anchor - moved }
 }
 
 /// Ticks or clears the checkbox on `line`.

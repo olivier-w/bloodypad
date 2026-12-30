@@ -192,3 +192,13 @@ test "code blocks are not lists" {
     b.erase(false, false)
     assert look(b) == "```\n-|\n```"
 }
+
+test "moving whole lines leaves the next one alone" {
+    let d = doc("^one\n|two\nthree", "a.txt")
+    d.shift_lines(true)
+    assert look(d) == "two\n^one\n|three"
+    d.shift_lines(true)
+    assert look(d) == "two\nthree\n^one|"
+    d.shift_lines(false)
+    assert look(d) == "two\n^one|\nthree"
+}
