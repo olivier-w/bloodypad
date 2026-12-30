@@ -799,8 +799,7 @@ fn App.perform(mut s: App, mut m: Meter, asked: Action, move cmds: ui.Cmds<Msg>)
         }
         .Paste => if ready { s.asks.push(.Paste) }
         .SelectAll => { s.docs[i].anchor = 0; s.docs[i].caret = s.docs[i].text.len(); s.stale = true }
-        .Bold => if ready { s.docs[i].wrap_in("**"); s.edited(mut m) }
-        .Italic => if ready { s.docs[i].wrap_in("*"); s.edited(mut m) }
+        .Bold | .Italic => if !s.docs[i].dressed && s.docs[i].kind != .Prose { s.say_so("Bold and italic are for Markdown") } else if ready { s.docs[i].wrap_in(if a == .Bold { "**" } else { "*" }); s.edited(mut m) }
         .Dress => {
             s.docs[i].dressed = !s.docs[i].dressed
             s.docs[i].flows = []

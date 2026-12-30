@@ -227,3 +227,15 @@ test "copying nothing keeps the clipboard" {
         assert s.asks.is_empty() && !s.docs[0].dirty()
     }
 }
+
+test "bold is for Markdown" {
+    provide { ui.WindowHost } {
+        let s = with_text("one")
+        s.docs[0].named("a.py")
+        told(mut s, .Do(.Bold))
+        assert std.text.from_utf8_lossy(s.docs[0].text.whole()) == "one"
+        s.docs[0].named("a.md")
+        told(mut s, .Do(.Bold))
+        assert std.text.from_utf8_lossy(s.docs[0].text.whole()) == "**one**"
+    }
+}
