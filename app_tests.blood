@@ -259,3 +259,12 @@ test "wrapping brings every tab back" {
         assert s.page.wrap && s.docs[0].side == 0.0
     }
 }
+
+test "sideways ends with the text" {
+    provide { ui.WindowHost } {
+        let s = with_text("one")
+        told(mut s, .Do(.Wrap))
+        told(mut s, .Wheel { dx: 500.0, dy: 0.0, precise: false, zoom: false })
+        assert s.docs[0].side == 0.0
+    }
+}

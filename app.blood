@@ -635,7 +635,12 @@ pub fn act(mut s: App, mut m: Meter, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
         .Wheel { dx, dy, precise, zoom } => {
             if zoom { if dy != 0.0 { s.zoom(s.page.zoom + (if dy < 0.0 { 0.1 } else { -0.1 })) } }
             else {
-                if !s.page.wrap && dx != 0.0 { s.docs[i].side = std.f32.max(0.0, s.docs[i].side + dx); s.stale = true }
+                if !s.page.wrap && dx != 0.0 {
+                    let widest: f32 = 0.0
+                    for l in s.page.lines { for r in l.rows { widest = std.f32.max(widest, r.end) } }
+                    s.docs[i].side = std.f32.clamp(s.docs[i].side + dx, 0.0, std.f32.max(0.0, widest - s.page.w + 64.0))
+                    s.stale = true
+                }
                 if precise { s.glide = 0.0; s.shift(mut m, dy) } else { s.glide += dy * 1.15 }
                 s.bar_seen = 0.0
             }
