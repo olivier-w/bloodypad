@@ -151,6 +151,8 @@ pub struct App {
     pub quick: Quick = Quick {}
     pub sheet: Sheet = .None
     pub sheet_in: Spring = Spring {}
+    /// Changes the user chose to lose while leaving, forgotten when they stay after all.
+    pub given_up: Vec<About> = []
     pub note: str = ""
     pub note_age: f32 = 99.0
     pub note_in: Spring = Spring {}
@@ -537,10 +539,17 @@ pub fn App.close(mut s: App, id: u64, sure: bool) {
     if same { s.stale = true } else { s.arrive = Spring { x: 0.0, to: 1.0 }; s.show(now) }
 }
 
+/// Puts the question away and stays.
+fn App.stay(mut s: App) {
+    s.sheet = .None
+    s.given_up = []
+}
+
 /// Closes the window, stopping at the first document with changes nobody decided about.
 pub fn App.quit(mut s: App) {
     for i in 0..s.docs.len() {
-        if s.docs[i].dirty() { s.show(i); s.sheet = .Quit; return }
+        let about = About { id: s.docs[i].id, rev: s.docs[i].version }
+        if s.docs[i].dirty() && !s.given_up.contains(about) { s.show(i); s.sheet = .Quit; return }
     }
     s.asks.push(.Remember)
     s.asks.push(.Quit)
@@ -750,7 +759,7 @@ fn App.perform(mut s: App, mut m: Meter, a: Action, move cmds: ui.Cmds<Msg>) -> 
             s.edited(mut m)
         }
         .Dismiss => {
-            if s.sheet != .None { s.sheet = .None } else if s.quick.open { s.undo_peek(); s.shut_quick(mut m) } else if s.find.open { s.find.open = false; s.find.replacing = false }
+            if s.sheet != .None { s.stay() } else if s.quick.open { s.undo_peek(); s.shut_quick(mut m) } else if s.find.open { s.find.open = false; s.find.replacing = false }
             else if s.docs[i].from() != s.docs[i].to() { let c = s.docs[i].caret; s.docs[i].go(c, false) }
             s.stale = true
             s.keys = .Some(page_id()); cmds.focus(page_id())
@@ -795,7 +804,7 @@ fn App.perform(mut s: App, mut m: Meter, a: Action, move cmds: ui.Cmds<Msg>) -> 
             let was = s.sheet
             s.sheet = .None
             if was is .Close(id) { s.close(id, true) }
-            if was == .Quit { s.docs[i].saved = s.docs[i].version; s.quit() }
+            if was == .Quit { s.given_up.push(About { id: s.docs[i].id, rev: s.docs[i].version }); s.quit() }
             s.keys = .Some(page_id()); cmds.focus(page_id())
         }
     }

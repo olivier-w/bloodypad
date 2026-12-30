@@ -70,3 +70,24 @@ test "a page is named after its first words" {
     assert title_from(with_text("---\n\n# The *plan*: b/c\nmore").docs[0]) == "The plan bc"
     assert title_from(with_text("- - -\n").docs[0]) == "Untitled"
 }
+
+test "staying after all keeps every page unsaved" {
+    provide { ui.WindowHost } {
+        let s = with_text("one")
+        told(mut s, .Type("x"))
+        told(mut s, .Do(.New))
+        told(mut s, .Type("y"))
+        s.quit()
+        assert s.tab == 0 && s.sheet == .Quit
+        told(mut s, .Do(.DropIt))
+        assert s.tab == 1 && s.sheet == .Quit
+        told(mut s, .Do(.Dismiss))
+        assert s.docs[0].dirty() && s.docs[1].dirty()
+        s.quit()
+        assert s.tab == 0 && s.sheet == .Quit
+        told(mut s, .Do(.DropIt))
+        s.asks.clear()
+        told(mut s, .Do(.DropIt))
+        assert s.sheet == .None && s.asks.len() == 2
+    }
+}

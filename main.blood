@@ -115,7 +115,7 @@ fn App.save(mut s: App, mut m: Meter, id: u64, again: bool, shut: bool) needs { 
         path = move to
     }
     let note = write_doc(mut s.docs[i], path)
-    if s.docs[i].dirty() { s.sheet = .None; s.say_so(note); return }
+    if s.docs[i].dirty() { s.stay(); s.say_so(note); return }
     if s.docs[i].path != path {
         let dressed = s.docs[i].dressed && s.docs[i].kind == .Prose
         s.docs[i].named(path)
