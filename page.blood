@@ -1,0 +1,282 @@
+/// The lines on screen: which ones they are, where they sit, and what is under a point.
+namespace bloodypad
+
+/// The space above the first line.
+const HEADROOM: f32 = 30.0
+const NO_LINE: u64 = 0xFFFF_FFFF_FFFF
+
+pub struct Page {
+    pub lines: Vec<Line> = []
+    pub ys: Vec<f32> = []
+    /// Lines laid out before that may come back.
+    pool: Vec<Line> = []
+    /// The size of the area the page fills.
+    pub vw: f32 = 800.0
+    pub vh: f32 = 600.0
+    /// Where the text column starts and how wide it is.
+    pub x: f32 = 0.0
+    pub w: f32 = 700.0
+    /// The right edge of the line numbers; 0 when there are none.
+    pub gutter: f32 = 0.0
+    pub zoom: f32 = 1.0
+    pub wrap: bool = true
+    /// The line whose marks are shown as typed.
+    pub raw: u64 = 0xFFFF_FFFF_FFFF
+    /// Which line the first number belongs to, so that counting never starts over.
+    counted: Counted = Counted { rev: 0, line: 0, number: 1 }
+}
+
+@derive(Copy)
+struct Counted { rev: u64, line: u64, number: u64 }
+
+@derive(Copy)
+pub struct Spot { pub x: f32, pub y: f32, pub h: f32 }
+
+/// Places the text column for `d` in an area `vw` by `vh`.
+pub fn Page.frame(mut p: Page, d: Doc, mut m: Meter, vw: f32, vh: f32) needs { ui.WindowHost } {
+    p.vw = vw
+    p.vh = vh
+    p.gutter = 0.0
+    if d.kind == .Code && !d.dressed {
+        let digits: u64 = 3
+        let n = d.text.lines()
+        while n >= 1000 { n /= 10; digits += 1 }
+        p.gutter = 18.0 + digits.to_f32() * m.size_of(MONO, code_size(p.zoom) * 0.88).cell
+        p.x = p.gutter + 26.0
+        p.w = std.f32.max(120.0, vw - p.x - 30.0)
+    } else {
+        let want = if d.dressed { 700.0 } else { m.size_of(MONO, code_size(1.0)).cell * 100.0 }
+        p.w = std.f32.max(120.0, std.f32.min(want * p.zoom, vw - 2.0 * std.f32.min(64.0, vw * 0.09)))
+        p.x = std.f32.floor((vw - p.w) / 2.0)
+    }
+}
+
+fn mix(h: u64, x: u64) -> u64 { (h ^ x).wrapping_mul(0x0000_0100_0000_01B3) }
+
+/// Line `at`, laid out now or earlier. `f` is the highlighter's state there and moves past it.
+fn Page.fetch(mut p: Page, mut d: Doc, mut m: Meter, at: u64, mut f: Flow, raw: bool) -> Line needs { ui.WindowHost } {
+    let text = d.line_text(at)
+    let spans: Vec<syntax.Span> = []
+    let part = f.step(text, d.dressed, mut spans)
+    let key: u64 = 0xCBF2_9CE4_8422_2325
+    let barred = false
+    let bytes: [u8] = text
+    for c in bytes { key = mix(key, c.to_u64()); if c == '|' { barred = true } }
+    for s in spans { key = mix(key, s.end * 32 + tone_ink(s.tone).index()) }
+    let what: u64 = match part { .Body => 1, .Open => 2, .Inside => 3, .Close => 4 }
+    key = mix(key, what * 16 + (if raw { 1u64 } else { 0 }) + (if p.wrap { 2u64 } else { 0 }) + (if d.dressed { 4u64 } else { 0 }) + (if at == 0 { 8u64 } else { 0 }))
+    key = mix(key, (p.w * 8.0).to_u64() * 4096 + (p.zoom * 100.0).to_u64())
+    if barred && part == .Body && d.dressed { key = mix(mix(key, d.rev), at) }
+    let l = Line { key }
+    let i = p.pool.len()
+    let found = false
+    while i > 0 {
+        i -= 1
+        if p.pool[i].key == key && p.pool[i].size == bytes.len() { found = true; break }
+    }
+    if found {
+        l = p.pool.swap_remove(i) ?? move l
+    } else {
+        l = lay(mut d, mut m, at, text, part, spans, Room { width: p.w, zoom: p.zoom, wrap: p.wrap, raw })
+        l.key = key
+    }
+    l.at = at
+    l.start = d.text.start(at)
+    l
+}
+
+fn Page.give_back(mut p: Page, move l: Line) {
+    p.pool.push(move l)
+}
+
+/// The height of line `at`, with the space above it when it is the first.
+fn Page.height(mut p: Page, mut d: Doc, mut m: Meter, at: u64) -> f32 needs { ui.WindowHost } {
+    let f = d.flow_at(at)
+    let l = p.fetch(mut d, mut m, at, mut f, at == p.raw)
+    let h = l.h + (if at == 0 { HEADROOM } else { 0.0 })
+    p.give_back(move l)
+    h
+}
+
+/// Moves the view down by `dy`, or up when it is negative.
+pub fn Page.scroll(mut p: Page, mut d: Doc, mut m: Meter, dy: f32) needs { ui.WindowHost } {
+    d.off += dy
+    while d.off < 0.0 && d.top > 0 {
+        d.top -= 1
+        d.off += p.height(mut d, mut m, d.top)
+    }
+    if d.off < 0.0 { d.off = 0.0 }
+    while d.off > 0.0 && d.top + 1 < d.text.lines() {
+        let h = p.height(mut d, mut m, d.top)
+        if d.off < h { break }
+        d.off -= h
+        d.top += 1
+    }
+}
+
+/// Lays out every line on screen. Returns false when it had to move the view to stay on the text.
+pub fn Page.fill(mut p: Page, mut d: Doc, mut m: Meter) needs { ui.WindowHost } {
+    p.place(mut d, mut m)
+    let n = p.lines.len()
+    if n == 0 || p.lines[n - 1].at + 1 < d.text.lines() { return }
+    let bottom = p.ys[n - 1] + p.lines[n - 1].h
+    if (d.top > 0 || d.off > 0.0) && bottom < p.vh {
+        // Everything that fits on one screen stays still.
+        let total = bottom + d.off
+        let i = d.top
+        while i > 0 && total <= p.vh { i -= 1; total += p.height(mut d, mut m, i) }
+        if i == 0 && total <= p.vh {
+            d.top = 0
+            d.off = 0.0
+        } else {
+            let rest = p.vh * 0.6
+            if bottom >= rest { return }
+            p.scroll(mut d, mut m, bottom - rest)
+        }
+        p.place(mut d, mut m)
+    }
+}
+
+fn Page.place(mut p: Page, mut d: Doc, mut m: Meter) needs { ui.WindowHost } {
+    let old = std.mem.take(mut p.lines)
+    p.pool.append_move(move old)
+    if p.pool.len() > 700 { p.pool.drop_front(300) }
+    p.ys = []
+    d.top = std.num.min(d.top, d.text.lines() - 1)
+    let y = (if d.top == 0 { HEADROOM } else { 0.0 }) - d.off
+    let at = d.top
+    let f = d.flow_at(at)
+    while y < p.vh && at < d.text.lines() {
+        let l = p.fetch(mut d, mut m, at, mut f, at == p.raw)
+        p.ys.push(y)
+        y += l.h
+        p.lines.push(move l)
+        at += 1
+    }
+}
+
+/// The number shown beside the first line on screen.
+pub fn Page.first_number(mut p: Page, d: Doc) -> u64 {
+    if d.text.pieces == 0 { return d.top + 1 }
+    let c = p.counted
+    if c.rev != d.rev { c = Counted { rev: d.rev, line: 0, number: 1 } }
+    while c.line < d.top { c.line += 1; if !d.text.is_piece(c.line) { c.number += 1 } }
+    while c.line > d.top { if !d.text.is_piece(c.line) { c.number -= 1 }; c.line -= 1 }
+    p.counted = c
+    c.number
+}
+
+pub fn Page.index_of(p: Page, line: u64) -> Option<u64> {
+    if p.lines.is_empty() || line < p.lines[0].at || line >= p.lines[0].at + p.lines.len() { return .None }
+    .Some(line - p.lines[0].at)
+}
+
+/// Where the caret stands when it is before the byte at `offset`, if that is on screen.
+pub fn Page.spot(p: Page, d: Doc, offset: u64) -> Option<Spot> {
+    let .Some(i) = p.index_of(d.text.line_at(offset)) else { return .None }
+    let s = p.lines[i].spot(offset)
+    .Some(Spot { x: p.x + s.x - d.side, y: p.ys[i] + s.y, h: s.h })
+}
+
+fn Line.spot(l: Line, offset: u64) -> Spot {
+    let b = std.num.min(offset - l.start, l.size)
+    let r = l.row_of(b)
+    Spot { x: l.x_of(b), y: l.rows[r].base - l.rows[r].size * 0.98, h: l.rows[r].size * 1.3 }
+}
+
+/// The byte whose edge is nearest to a point.
+pub fn Page.hit(p: Page, d: Doc, x: f32, y: f32) -> u64 {
+    if p.lines.is_empty() { return 0 }
+    let i: u64 = 0
+    while i + 1 < p.lines.len() && y >= p.ys[i + 1] { i += 1 }
+    p.lines[i].hit(x - p.x + d.side, y - p.ys[i])
+}
+
+fn Line.hit(l: Line, x: f32, y: f32) -> u64 {
+    let r: u64 = 0
+    while r + 1 < l.rows.len() && y >= l.rows[r + 1].y { r += 1 }
+    l.start + l.byte_at(r, x)
+}
+
+/// How far to scroll for the caret to be comfortably on screen. A caret far away is brought near first.
+pub fn Page.toward_caret(mut p: Page, mut d: Doc, mut m: Meter) -> f32 needs { ui.WindowHost } {
+    let line = d.text.line_at(d.caret)
+    let edge = std.f32.min(p.vh * 0.2, 48.0)
+    if p.index_of(line) is .None {
+        let below = line >= d.top
+        d.top = line
+        d.off = 0.0
+        p.scroll(mut d, mut m, p.vh * -0.42)
+        p.fill(mut d, mut m)
+        // A paragraph can be taller than the window: go on to the row the caret is in.
+        if p.spot(d, d.caret) is .Some(s) && s.y + s.h > p.vh - edge {
+            p.scroll(mut d, mut m, s.y - p.vh * 0.42)
+            p.fill(mut d, mut m)
+        }
+        // Arrive with a little of the way left to go.
+        let start = if below { -46.0 } else { 46.0 }
+        p.scroll(mut d, mut m, start)
+        p.fill(mut d, mut m)
+        return -start
+    }
+    let .Some(s) = p.spot(d, d.caret) else { return 0.0 }
+    if !p.wrap {
+        let x = s.x - p.x
+        if x < 0.0 { d.side = std.f32.max(0.0, d.side + x - 40.0) }
+        if x > p.w - 24.0 { d.side += x - p.w + 64.0 }
+    }
+    if s.y < edge && (d.top > 0 || d.off > 0.0) { return s.y - edge }
+    if s.y + s.h > p.vh - edge { return s.y + s.h - p.vh + edge }
+    0.0
+}
+
+/// Moves the caret `rows` rows down, or up when negative, keeping to its column.
+pub fn Page.move_rows(mut p: Page, mut d: Doc, mut m: Meter, rows: i64, extend: bool) needs { ui.WindowHost } {
+    let at = d.text.line_at(d.caret)
+    let f = d.flow_at(at)
+    let l = p.fetch(mut d, mut m, at, mut f, true)
+    let b = std.num.min(d.caret - l.start, l.size)
+    let r = l.row_of(b)
+    let x = d.aim ?? l.x_of(b)
+    let left = rows
+    let caret = d.caret
+    while left != 0 {
+        if left > 0 && r + 1 < l.rows.len() { r += 1; left -= 1; continue }
+        if left < 0 && r > 0 { r -= 1; left += 1; continue }
+        if (left < 0 && at == 0) || (left > 0 && at + 1 >= d.text.lines()) {
+            // Past either end, go to the very end.
+            caret = if left < 0 { 0 } else { d.text.len() }
+            break
+        }
+        p.give_back(move l)
+        at = if left > 0 { at + 1 } else { at - 1 }
+        f = d.flow_at(at)
+        l = p.fetch(mut d, mut m, at, mut f, true)
+        r = if left > 0 { 0 } else { l.rows.len() - 1 }
+        left = if left > 0 { left - 1 } else { left + 1 }
+    }
+    if left == 0 { caret = l.start + l.byte_at(r, x) }
+    p.give_back(move l)
+    d.go(caret, extend)
+    d.aim = .Some(x)
+}
+
+/// The start or end of the row the caret is in.
+pub fn Page.row_edge(mut p: Page, mut d: Doc, mut m: Meter, end: bool) -> u64 needs { ui.WindowHost } {
+    let at = d.text.line_at(d.caret)
+    let f = d.flow_at(at)
+    let l = p.fetch(mut d, mut m, at, mut f, true)
+    let b = std.num.min(d.caret - l.start, l.size)
+    let r = l.row_of(b)
+    let to = if end { if r + 1 < l.rows.len() { l.byte_at(r, 1.0e8) } else { l.size } } else {
+        // Home goes to the first word, then to the very start.
+        let first = l.rows[r].from
+        let line = d.line_text(at)
+        let i = first
+        while r == 0 && i < line.len() && (line.byte(i) == ' ' || line.byte(i) == '\t') { i += 1 }
+        if b == i { first } else { i }
+    }
+    let out = l.start + to
+    p.give_back(move l)
+    out
+}

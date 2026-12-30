@@ -1,0 +1,565 @@
+/// Turns lines of text into rows of placed words. Only lines on screen are ever laid out.
+namespace bloodypad
+
+const PROSE: u8 = 16
+const PROSE_BOLD: u8 = 17
+const PROSE_ITALIC: u8 = 18
+const PROSE_BOTH: u8 = 19
+const MONO: u8 = 20
+const MONO_BOLD: u8 = 21
+const MONO_ITALIC: u8 = 22
+const TITLE: u8 = 23
+const LABEL: u8 = 24
+const LABEL_BOLD: u8 = 25
+
+/// The x of a byte that the caret cannot stand before.
+const NOWHERE: f32 = -1.0e6
+
+@derive(Copy, Eq)
+pub enum Ink { Text, Soft, Faint, Accent, Link, Keyword, Str, Number, Type, Func, Comment, Add, Del }
+
+pub fn Ink.index(k: Ink) -> u64 {
+    match k {
+        .Text => 0, .Soft => 1, .Faint => 2, .Accent => 3, .Link => 4, .Keyword => 5, .Str => 6
+        .Number => 7, .Type => 8, .Func => 9, .Comment => 10, .Add => 11, .Del => 12
+    }
+}
+
+@derive(Copy, Eq)
+pub struct Look {
+    pub face: u8 = MONO
+    pub size: f32 = 14.0
+    pub ink: Ink = .Text
+    pub under: bool = false
+    pub strike: bool = false
+    /// Sits on a small plate, like code within a sentence.
+    pub plate: bool = false
+}
+
+/// A stretch of one line drawn in one look.
+pub struct Bit {
+    pub from: u64
+    pub to: u64
+    pub row: u64
+    pub x: f32
+    pub w: f32
+    pub text: str
+    pub look: Look
+}
+
+pub struct Row {
+    pub from: u64
+    pub to: u64
+    pub y: f32
+    pub h: f32
+    /// The baseline, measured from the top of the line.
+    pub base: f32
+    /// Where the last character ends.
+    pub end: f32
+    /// The size of its letters.
+    pub size: f32
+}
+
+/// What a line has besides its words.
+@derive(Copy, Eq)
+pub enum Extra { None, Bullet, Task { done: bool }, Rule, Open, Code, Close, Head, Cells, TableRule }
+
+pub struct Line {
+    pub key: u64
+    pub at: u64 = 0
+    pub start: u64 = 0
+    pub size: u64 = 0
+    pub h: f32 = 0.0
+    pub rows: Vec<Row> = []
+    pub bits: Vec<Bit> = []
+    /// The x of each byte within its row, and of the end.
+    pub xs: Vec<f32> = []
+    pub extra: Extra = .None
+    pub quote: u64 = 0
+    /// Where the list mark goes, and where the words after it start.
+    pub lead: f32 = 0.0
+    pub body: f32 = 0.0
+    pub label: str = ""
+}
+
+@derive(Copy)
+pub struct FaceSize { ascent: f32, descent: f32, cap: f32, cell: f32 }
+
+/// Measures text the way the window will draw it.
+pub struct Meter {
+    pub host: u64
+    known: Vec<(u8, f32, FaceSize)> = []
+    italic: bool = false
+    both: bool = false
+}
+
+pub fn Meter.size_of(mut m: Meter, face: u8, size: f32) -> FaceSize needs { ui.WindowHost } {
+    for (f, s, got) in m.known { if f == face && s == size { return got } }
+    // These can only be had by their full name, and that takes a tenth of a second,
+    // so only a page that has some waits for them.
+    if face == PROSE_ITALIC && !m.italic { m.italic = true; let _ = ui.WindowHost.font(m.host, face.to_u64(), "SitkaText-Italic", 0) }
+    if face == PROSE_BOTH && !m.both { m.both = true; let _ = ui.WindowHost.font(m.host, face.to_u64(), "SitkaText-BoldItalic", 3) }
+    let out: [f32; 4] = [0.0; 4]
+    let _ = ui.WindowHost.font_metrics(m.host, size, face.to_u64(), mut out)
+    let x: [f32; 1] = [0.0]
+    let _ = ui.WindowHost.field_offsets(m.host, "0", size, face.to_u64(), [1], mut x)
+    let got = FaceSize { ascent: if out[0] > 0.0 { out[0] } else { size * 0.9 }, descent: if out[1] > 0.0 { out[1] } else { size * 0.25 }, cap: if out[3] > 0.0 { out[3] } else { size * 0.7 }, cell: if x[0] > 0.0 { x[0] } else { size * 0.55 } }
+    if m.known.len() > 200 { m.known.clear() }
+    m.known.push((face, size, got))
+    got
+}
+
+fn is_mono(face: u8) -> bool { face >= MONO && face <= MONO_ITALIC }
+
+/// Writes the width of every character of `line` from `from` to `to` at its first byte in `adv`,
+/// and `NOWHERE` at its others.
+fn Meter.measure(mut m: Meter, line: [u8], from: u64, to: u64, look: Look, mut adv: Vec<f32>) needs { ui.WindowHost } {
+    if from >= to { return }
+    let size = m.size_of(look.face, look.size)
+    let ascii = std.bytes.find_non_ascii(line, from, to) == to
+    if ascii && is_mono(look.face) {
+        for i in from..to { adv[i] = size.cell }
+        return
+    }
+    let i = from
+    while i < to {
+        // Offsets come back for one stretch at a time.
+        let stops: Vec<u64> = []
+        let end = i
+        while end < to && end - i < 1024 {
+            let next = if line[end] < 0x80 && (end + 1 >= to || line[end + 1] < 0x80) { end + 1 } else { std.num.min(to, std.text.next_grapheme_bytes(line, end)) }
+            end = std.num.max(next, end + 1)
+            stops.push(end - i)
+        }
+        let xs: Vec<f32> = Vec.filled(stops.len(), 0.0)
+        let got = ui.WindowHost.field_offsets(m.host, line[i..end], look.size, look.face.to_u64(), stops.view_of(), mut xs.slice_mut(0, stops.len()))
+        let x: f32 = 0.0
+        let at = i
+        for k in 0..stops.len() {
+            let next = i + stops[k]
+            let wide = if got == 0 { size.cell * (if line[at] < 0x80 { 1.0 } else { 2.0 }) } else { std.f32.max(0.0, xs[k] - x) }
+            adv[at] = wide
+            for b in at + 1..next { adv[b] = NOWHERE }
+            x += wide
+            at = next
+        }
+        i = end
+    }
+}
+
+struct Seg {
+    from: u64
+    to: u64
+    look: Look
+    hidden: bool = false
+    /// Drawn before the start of the line, in the margin.
+    hang: bool = false
+    /// How much room it gets, when that is not up to its letters.
+    room: f32 = 0.0
+}
+
+@derive(Copy)
+pub struct Room {
+    pub width: f32
+    pub zoom: f32
+    pub wrap: bool
+    /// Draw marks as they were typed.
+    pub raw: bool = false
+}
+
+/// The widths of the columns of the table last laid out.
+pub struct Table {
+    pub from: u64 = 0
+    pub to: u64 = 0
+    pub rev: u64 = 0
+    pub zoom: f32 = 0.0
+    pub widths: Vec<f32> = []
+    /// Too wide for the page, or not a table after all.
+    pub plain: bool = true
+}
+
+fn tone_ink(t: syntax.Tone) -> Ink {
+    match t {
+        .Keyword => .Keyword
+        .StringLit => .Str
+        .Comment => .Comment
+        .Number | .Constant => .Number
+        .Type => .Type
+        .Function => .Func
+        .Property | .Parameter => .Text
+        .Punctuation | .Operator => .Soft
+        .Addition => .Add
+        .Deletion => .Del
+        .Info => .Type
+        _ => .Text
+    }
+}
+
+fn code_segs(n: u64, spans: Vec<syntax.Span>, size: f32, mut out: Vec<Seg>) {
+    let at: u64 = 0
+    for s in spans {
+        let from = std.num.min(std.num.max(s.start, at), n)
+        let to = std.num.min(s.end, n)
+        if from > at { out.push(Seg { from: at, to: from, look: Look { size } }) }
+        if to > from {
+            let ink = tone_ink(s.tone)
+            let k = out.len()
+            // Neighbors that look the same are drawn as one.
+            if k > 0 && out[k - 1].to == from && (out[k - 1].look.ink == ink || s.tone == .Space) { out[k - 1].to = to } else {
+                out.push(Seg { from, to, look: Look { size, ink, face: if ink == .Comment { MONO_ITALIC } else { MONO } } })
+            }
+            at = to
+        }
+    }
+    if at < n { out.push(Seg { from: at, to: n, look: Look { size } }) }
+}
+
+/// Splits the words of a dressed line by how the marks around them say to draw them.
+fn prose_segs(line: [u8], from: u64, base: Look, room: Room, mut out: Vec<Seg>) {
+    let attr: Vec<u8> = Vec.filled(line.len(), 0)
+    inline(line, from, mut attr)
+    let i = from
+    while i < line.len() {
+        let a = attr[i] & (BOLD | ITALIC | CODE | STRIKE | LINK | MARK)
+        let j = i + 1
+        while j < line.len() && attr[j] & (BOLD | ITALIC | CODE | STRIKE | LINK | MARK) == a { j += 1 }
+        let look = base
+        let bold = a & BOLD != 0 || base.face == PROSE_BOLD || base.face == TITLE
+        if a & CODE != 0 {
+            look.face = MONO
+            look.size = base.size * 0.88
+            look.plate = true
+        } else if base.face != TITLE {
+            look.face = if bold && a & ITALIC != 0 { PROSE_BOTH } else if bold { PROSE_BOLD } else if a & ITALIC != 0 { PROSE_ITALIC } else { PROSE }
+        }
+        if a & STRIKE != 0 { look.strike = true; look.ink = .Soft }
+        if a & LINK != 0 { look.under = true; look.ink = .Link }
+        if a & MARK != 0 { look = Look { face: base.face, size: base.size, ink: .Faint } }
+        out.push(Seg { from: i, to: j, look, hidden: a & MARK != 0 && !room.raw })
+        i = j
+    }
+}
+
+pub fn prose_size(zoom: f32) -> f32 { 16.5 * zoom }
+pub fn code_size(zoom: f32) -> f32 { 14.0 * zoom }
+
+/// Lays out one line. `part` and `spans` are what the highlighter made of it.
+pub fn lay(mut d: Doc, mut m: Meter, at: u64, text: str, part: Part, spans: Vec<syntax.Span>, room: Room) -> Line needs { ui.WindowHost } {
+    let line: [u8] = text
+    let n = line.len()
+    let l = Line { key: 0, at, size: n }
+    let segs: Vec<Seg> = []
+    let mono = code_size(room.zoom)
+    let size = prose_size(room.zoom)
+    if part != .Body {
+        let small = if d.dressed { mono * 0.95 } else { mono }
+        let h = small * 1.55
+        match part {
+            .Open => {
+                l.extra = .Open
+                l.label = fence_label(text)
+                segs.push(Seg { from: 0, to: n, look: Look { size: small, ink: .Faint }, hidden: !room.raw })
+                h = small * 1.9
+            }
+            .Close => {
+                l.extra = .Close
+                segs.push(Seg { from: 0, to: n, look: Look { size: small, ink: .Faint }, hidden: !room.raw })
+                h = small * 1.35
+            }
+            _ => {
+                if d.dressed { l.extra = .Code }
+                code_segs(n, spans, small, mut segs)
+            }
+        }
+        flow(mut l, mut m, line, segs, room, h, Look { size: small }, indent_of(line))
+        return l
+    }
+
+    let s = shape_of(line)
+    if s.quote == 0 && !room.raw && std.bytes.find_byte(line, 0, n, '|') < n && d.in_table(mut m, at, room) {
+        lay_row(mut l, mut m, d, at, line, room)
+        return l
+    }
+    let gutter = Look { size: mono, ink: .Faint }
+    let base = Look { face: PROSE, size, ink: if s.quote > 0 { .Soft } else { .Text } }
+    let h = size * 1.62
+    let pad: f32 = 0.0
+    l.quote = s.quote
+    if s.lead > 0 { segs.push(Seg { from: 0, to: s.lead, look: gutter, hidden: false }) }
+    match s.block {
+        .Blank => h = size * 1.05
+        .Heading => {
+            let k = std.num.min(s.level, 6u64)
+            let scale: [f32; 6] = [1.95, 1.5, 1.24, 1.08, 1.0, 0.94]
+            base = Look { face: TITLE, size: size * scale[k - 1], ink: if k > 4 { .Soft } else { .Text } }
+            h = base.size * 1.34
+            pad = if at == 0 { 0.0 } else { base.size * (if k < 3 { 0.5 } else { 0.35 }) }
+            segs.push(Seg { from: s.lead, to: s.body, look: Look { size: mono, ink: .Faint }, hidden: !room.raw, hang: s.quote == 0 && s.lead == 0 })
+        }
+        .Bullet => { l.extra = .Bullet; segs.push(Seg { from: s.lead, to: s.body, look: gutter }) }
+        .Task => {
+            l.extra = .Task { done: s.done }
+            if s.done { base.ink = .Soft }
+            segs.push(Seg { from: s.lead, to: s.body, look: gutter, room: if room.raw { 0.0 } else { size * 1.55 } })
+        }
+        .Ordered => segs.push(Seg { from: s.lead, to: s.body, look: Look { face: PROSE, size, ink: .Soft } })
+        .Rule => { l.extra = .Rule; segs.push(Seg { from: s.lead, to: n, look: gutter }) }
+        .Text => {}
+    }
+    if s.block != .Rule { prose_segs(line, s.body, base, room, mut segs) }
+    flow(mut l, mut m, line, segs, room, h, base, s.body)
+    if pad > 0.0 {
+        for r in 0..l.rows.len() { l.rows[r].y += pad; l.rows[r].base += pad }
+        l.h += pad
+    }
+    if s.lead < n && s.block != .Heading { l.lead = std.f32.max(0.0, l.xs[s.lead]) }
+    if s.body <= n { l.body = std.f32.max(0.0, l.xs[s.body]) }
+    // The typed marks give way to drawn ones, in the same space.
+    if !room.raw {
+        let drawn = s.quote > 0 || s.block == .Bullet || s.block == .Task || s.block == .Rule
+        if drawn {
+            let until = if s.block == .Rule { n } else if s.block == .Bullet || s.block == .Task { s.body } else { s.lead }
+            l.bits.retain { b => b.from >= until }
+        }
+    }
+    l
+}
+
+fn indent_of(line: [u8]) -> u64 {
+    let i: u64 = 0
+    while i < line.len() && (line[i] == ' ' || line[i] == '\t') { i += 1 }
+    i
+}
+
+fn fence_label(text: str) -> str {
+    let t = text.trim()
+    let i: u64 = 0
+    while i < t.len() && (t.byte(i) == '`' || t.byte(i) == '~') { i += 1 }
+    let j = i
+    while j < t.len() && t.byte(j) != ' ' && t.byte(j) != '{' && t.byte(j) != ',' { j += 1 }
+    t[i..j].clone()
+}
+
+/// Whether the cluster at `i` lets a row end after it.
+fn breaks_after(line: [u8], i: u64) -> bool {
+    let b = line[i]
+    if b == ' ' || b == '\t' || b == '-' || b == '/' || b == ',' || b == ';' { return true }
+    // Chinese and Japanese break anywhere.
+    b >= 0xE3 && b <= 0xE9
+}
+
+/// Fills in the rows, positions and drawn bits of `l` from its styled segments. Rows after the
+/// first start under the byte at `hang`.
+fn flow(mut l: Line, mut m: Meter, line: [u8], segs: Vec<Seg>, room: Room, h: f32, base: Look, hang: u64) needs { ui.WindowHost } {
+    let n = line.len()
+    let adv: Vec<f32> = Vec.filled(n, 0.0)
+    let x: f32 = 0.0
+    for s in segs {
+        if s.hidden {
+            for i in s.from..s.to { adv[i] = 0.0 }
+        } else {
+            m.measure(line, s.from, s.to, s.look, mut adv)
+            if s.room > 0.0 { let each = s.room / (s.to - s.from).to_f32(); for i in s.from..s.to { adv[i] = each } }
+            if s.hang { for i in s.from..s.to { x -= std.f32.max(0.0, adv[i]) } }
+        }
+    }
+    let size = m.size_of(base.face, base.size)
+    let tab = m.size_of(MONO, base.size).cell * 4.0
+    l.xs = Vec.filled(n + 1, NOWHERE)
+    let row_from: u64 = 0
+    let last_break: u64 = 0
+    let indent: f32 = 0.0
+    let i: u64 = 0
+    let base_line = (h + size.ascent - size.descent) / 2.0
+    while i < n {
+        if i == hang && l.rows.is_empty() && x > 0.0 && x < room.width * 0.5 { indent = x }
+        if adv[i] < 0.0 { i += 1; continue }
+        if line[i] == '\t' { adv[i] = (std.f32.floor(x / tab + 0.001) + 1.0) * tab - x }
+        let space = line[i] == ' ' || line[i] == '\t'
+        if room.wrap && !space && x + adv[i] > room.width && i > row_from {
+            let cut = if last_break > row_from { last_break } else { i }
+            l.rows.push(Row { from: row_from, to: cut, y: l.h, h, base: l.h + base_line, end: 0.0, size: base.size })
+            l.h += h
+            row_from = cut
+            i = cut
+            x = indent
+            // The break may have been the one before; nothing else is known about this row yet.
+            last_break = cut
+            continue
+        }
+        l.xs[i] = x
+        x += adv[i]
+        i += 1
+        if breaks_after(line, i - 1) || (adv[i - 1] > 0.0 && line[i - 1] >= 0xE3 && line[i - 1] <= 0xE9) { last_break = i }
+        // Never break inside a character.
+        while last_break < n && last_break > row_from && adv[last_break] < 0.0 && last_break == i { i += 1; last_break += 1 }
+    }
+    l.xs[n] = x
+    l.rows.push(Row { from: row_from, to: n, y: l.h, h, base: l.h + base_line, end: x, size: base.size })
+    l.h += h
+    for r in 0..l.rows.len() { if r + 1 < l.rows.len() { l.rows[r].end = row_end(l.xs, adv, l.rows[r].from, l.rows[r].to) } }
+    for r in 0..l.rows.len() { draw_row(mut l, r, line, segs, adv) }
+}
+
+fn row_end(xs: Vec<f32>, adv: Vec<f32>, from: u64, to: u64) -> f32 {
+    let i = to
+    while i > from {
+        i -= 1
+        if xs[i] > NOWHERE { return xs[i] + adv[i] }
+    }
+    0.0
+}
+
+/// Cuts row `r` into bits, one for each look, never longer than the window could need.
+fn draw_row(mut l: Line, r: u64, line: [u8], segs: Vec<Seg>, adv: Vec<f32>) {
+    let from = l.rows[r].from
+    let to = l.rows[r].to
+    for s in segs {
+        if s.hidden || s.to <= from || s.from >= to { continue }
+        let i = std.num.max(s.from, from)
+        let end = std.num.min(s.to, to)
+        while i < end {
+            if line[i] == '\t' || l.xs[i] == NOWHERE { i += 1; continue }
+            let j = i
+            let w: f32 = 0.0
+            while j < end && line[j] != '\t' && (j - i < 200 || adv[j] < 0.0) {
+                w += std.f32.max(0.0, adv[j])
+                j += 1
+            }
+            l.bits.push(Bit { from: i, to: j, row: r, x: l.xs[i], w, text: visible(line[i..j]), look: s.look })
+            i = j
+        }
+    }
+}
+
+/// Text as it is drawn: control characters become a dot, so a stray one shows up.
+fn visible(b: [u8]) -> str {
+    let clean = true
+    for c in b { if c < 0x20 || c == 0x7F { clean = false } }
+    if clean { return std.text.from_utf8_lossy(b) }
+    let out: Vec<u8> = Vec.with_capacity(b.len())
+    for c in b { out.push(if c < 0x20 || c == 0x7F { '.' } else { c }) }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+// Tables
+
+/// Whether `at` belongs to a table that fits the page; measures its columns the first time.
+fn Doc.in_table(mut d: Doc, mut m: Meter, at: u64, room: Room) -> bool needs { ui.WindowHost } {
+    let same = d.table.rev == d.rev && d.table.zoom == room.zoom
+    if same && at >= d.table.from && at < d.table.to { return !d.table.plain }
+    let from = at
+    while from > 0 && at - from < 200 && has_bar(d, from - 1) { from -= 1 }
+    let to = at + 1
+    while to < d.text.lines() && to - at < 200 && has_bar(d, to) { to += 1 }
+    d.table = Table { from, to, rev: d.rev, zoom: room.zoom }
+    if to - from < 2 || !is_table_rule(d.line_text(from + 1)) { return false }
+    let widths: Vec<f32> = []
+    for i in from..to {
+        if i == from + 1 { continue }
+        let text = d.line_text(i)
+        let cells = cells_of(text)
+        for c in 0..cells.len() {
+            let segs: Vec<Seg> = []
+            let w = cell_width(mut m, text, cells[c], i == from, room, mut segs)
+            if c >= widths.len() { widths.push(w) } else { widths[c] = std.f32.max(widths[c], w) }
+        }
+    }
+    let gap = 28.0 * room.zoom
+    let total: f32 = 0.0
+    for w in widths { total += w + gap }
+    d.table.widths = move widths
+    d.table.plain = total - gap > room.width
+    !d.table.plain
+}
+
+fn has_bar(d: Doc, line: u64) -> bool {
+    let text = d.line_text(line)
+    std.bytes.find_byte(text, 0, text.len(), '|') < text.len()
+}
+
+fn cell_width(mut m: Meter, line: [u8], cell: (u64, u64), head: bool, room: Room, mut segs: Vec<Seg>) -> f32 needs { ui.WindowHost } {
+    let (a, b) = cell
+    let size = prose_size(room.zoom) * 0.94
+    prose_segs(line[0..b], a, Look { face: if head { PROSE_BOLD } else { PROSE }, size }, room, mut segs)
+    let adv: Vec<f32> = Vec.filled(b, 0.0)
+    let w: f32 = 0.0
+    for s in segs {
+        if s.hidden { continue }
+        m.measure(line, s.from, s.to, s.look, mut adv)
+        for i in s.from..s.to { w += std.f32.max(0.0, adv[i]) }
+    }
+    w
+}
+
+fn lay_row(mut l: Line, mut m: Meter, d: Doc, at: u64, line: [u8], room: Room) needs { ui.WindowHost } {
+    let n = line.len()
+    let size = prose_size(room.zoom) * 0.94
+    let head = at == d.table.from
+    let rule = at == d.table.from + 1
+    let h = if rule { size * 0.5 } else { size * 2.0 }
+    let f = m.size_of(PROSE, size)
+    l.extra = if rule { .TableRule } else if head { .Head } else { .Cells }
+    l.xs = Vec.filled(n + 1, NOWHERE)
+    l.h = h
+    let gap = 28.0 * room.zoom
+    let total: f32 = 0.0
+    for w in d.table.widths { total += w + gap }
+    l.body = total - gap
+    if !rule {
+        let cells = cells_of(line)
+        let left: f32 = 0.0
+        for c in 0..cells.len() {
+            if c >= d.table.widths.len() { break }
+            let (a, b) = cells[c]
+            let segs: Vec<Seg> = []
+            let _ = cell_width(mut m, line, cells[c], head, room, mut segs)
+            let adv: Vec<f32> = Vec.filled(n, 0.0)
+            let x = left
+            for s in segs {
+                if s.hidden { continue }
+                m.measure(line, s.from, s.to, s.look, mut adv)
+                let start = x
+                for i in s.from..s.to { if adv[i] >= 0.0 { l.xs[i] = x; x += adv[i] } }
+                l.bits.push(Bit { from: s.from, to: s.to, row: 0, x: start, w: x - start, text: visible(line[s.from..s.to]), look: s.look })
+            }
+            if b <= n && a <= b { l.xs[b] = x }
+            left += d.table.widths[c] + gap
+        }
+    }
+    if l.xs[n] == NOWHERE { l.xs[n] = l.body }
+    if l.xs[0] == NOWHERE { l.xs[0] = 0.0 }
+    l.rows.push(Row { from: 0, to: n, y: 0.0, h, base: (h + f.ascent - f.descent) / 2.0, end: l.body, size })
+}
+
+// Finding places
+
+/// The row that holds the byte at `at`. The end of one row and the start of the next are the same
+/// byte; it belongs to the next.
+pub fn Line.row_of(l: Line, at: u64) -> u64 {
+    let r: u64 = 0
+    while r + 1 < l.rows.len() && at >= l.rows[r].to { r += 1 }
+    r
+}
+
+pub fn Line.x_of(l: Line, at: u64) -> f32 {
+    let i = std.num.min(at, l.size)
+    let from = l.rows[l.row_of(i)].from
+    while i > from && l.xs[i] == NOWHERE { i -= 1 }
+    if l.xs[i] == NOWHERE { 0.0 } else { l.xs[i] }
+}
+
+/// The byte whose edge is nearest to `x` in row `r`.
+pub fn Line.byte_at(l: Line, r: u64, x: f32) -> u64 {
+    let row = l.rows[r]
+    let best = row.from
+    let near: f32 = 1.0e9
+    // The end of a wrapped row would put the caret on the next one.
+    let last = if r + 1 < l.rows.len() { row.to - 1 } else { row.to }
+    for i in row.from..last + 1 {
+        if l.xs[i] == NOWHERE { continue }
+        let gap = std.f32.abs(l.xs[i] - x)
+        if gap < near { near = gap; best = i }
+    }
+    best
+}
