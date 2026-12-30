@@ -543,3 +543,13 @@ test "ticking with the keyboard" {
         assert std.text.from_utf8_lossy(s.docs[0].text.whole()) == "- [ ] one"
     }
 }
+
+test "striking through" {
+    provide { ui.WindowHost } {
+        let s = with_text("one")
+        told(mut s, .Do(.Strike))
+        assert std.text.from_utf8_lossy(s.docs[0].text.whole()) == "~~one~~"
+        told(mut s, .Do(.Strike))
+        assert std.text.from_utf8_lossy(s.docs[0].text.whole()) == "one"
+    }
+}

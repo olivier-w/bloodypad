@@ -10,7 +10,7 @@ const BUTTONS: f32 = 138.0
 pub enum Action {
     New, Open, Save, SaveAs, Close, Shut, NextTab, PrevTab, Quick, GoLine, Find, Replace, FindNext, FindPrev, ReplaceOne, ReplaceAll, MatchCase
     Dismiss, Undo, Redo, Cut, Copy, Paste, SelectAll, Bold, Italic, Dress, Wrap, Breaks, ZoomIn, ZoomOut, ZoomReset, Theme, Reveal, Minimize, Maximize
-    SaveIt, DropIt, Reopen, Tick, Double, DeleteLines, SelectLine
+    SaveIt, DropIt, Reopen, Tick, Double, DeleteLines, SelectLine, Strike
 }
 
 @derive(Copy, Eq)
@@ -862,7 +862,7 @@ fn App.perform(mut s: App, mut m: Meter, asked: Action, move cmds: ui.Cmds<Msg>)
         }
         .Paste => if ready { s.asks.push(.Paste) }
         .SelectAll => { s.docs[i].anchor = 0; s.docs[i].caret = s.docs[i].text.len(); s.docs[i].aim = .None; s.stale = true }
-        .Bold | .Italic => if !s.docs[i].dressed && s.docs[i].kind != .Prose { s.say_so("Bold and italic are for Markdown") } else if ready { s.docs[i].wrap_in(if a == .Bold { "**" } else { "*" }); s.edited(mut m) }
+        .Bold | .Italic | .Strike => if !s.docs[i].dressed && s.docs[i].kind != .Prose { s.say_so("Bold and italic are for Markdown") } else if ready { s.docs[i].wrap_in(if a == .Bold { "**" } else if a == .Italic { "*" } else { "~~" }); s.edited(mut m) }
         .Dress => {
             s.docs[i].dressed = !s.docs[i].dressed
             s.docs[i].flows = []
