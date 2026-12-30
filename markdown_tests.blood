@@ -92,3 +92,11 @@ test "addresses with spaces and brackets" {
 test "a tab after the bullet" {
     assert shape_of("-\titem").block == .Bullet && shape_of("-\titem").body == 2
 }
+
+test "closed headings" {
+    assert heading_end("## Hi ##", 3) == 5
+    assert heading_end("# C#", 2) == 4
+    assert heading_end("# Hi # ", 2) == 4
+    assert heading_end("# Hi", 2) == 4
+    assert heading_end("# ##", 2) == 2
+}

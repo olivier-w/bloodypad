@@ -80,6 +80,17 @@ pub fn shape_of(line: [u8]) -> Shape {
     s
 }
 
+/// Where the words of a heading end when it is closed with more `#`.
+pub fn heading_end(line: [u8], body: u64) -> u64 {
+    let end = line.len()
+    while end > body && line[end - 1] == ' ' { end -= 1 }
+    let i = end
+    while i > body && line[i - 1] == '#' { i -= 1 }
+    if i == end || (i > body && line[i - 1] != ' ') { return line.len() }
+    while i > body && line[i - 1] == ' ' { i -= 1 }
+    i
+}
+
 fn is_rule(line: [u8], from: u64, c: u8) -> bool {
     let count: u64 = 0
     for i in from..line.len() {

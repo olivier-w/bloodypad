@@ -306,7 +306,11 @@ pub fn lay(mut d: Doc, mut m: Meter, at: u64, text: str, part: Part, spans: Vec<
         .Rule => { l.extra = .Rule; segs.push(Seg { from: s.lead, to: n, look: gutter }) }
         .Text => {}
     }
-    if s.block != .Rule { prose_segs(line, s.body, base, room, mut segs) }
+    if s.block == .Heading {
+        let end = heading_end(line, s.body)
+        prose_segs(line[0..end], s.body, base, room, mut segs)
+        if end < n { segs.push(Seg { from: end, to: n, look: Look { size: mono, ink: .Faint }, hidden: !room.raw }) }
+    } else if s.block != .Rule { prose_segs(line, s.body, base, room, mut segs) }
     flow(mut l, mut m, line, segs, room, h, base, s.body)
     if pad > 0.0 {
         for r in 0..l.rows.len() { l.rows[r].y += pad; l.rows[r].base += pad }
