@@ -367,3 +367,14 @@ test "leaving the list any way goes back" {
         }
     }
 }
+
+test "asking for a line twice still goes back" {
+    provide { ui.WindowHost } {
+        let s = with_text("a\nb\nc\nd")
+        told(mut s, .Do(.GoLine))
+        told(mut s, .QuickText(":3"))
+        told(mut s, .Do(.GoLine))
+        told(mut s, .Do(.Dismiss))
+        assert s.docs[0].caret == 0
+    }
+}
