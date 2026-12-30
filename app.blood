@@ -107,6 +107,8 @@ pub struct Quick {
     pub items: Vec<Item> = []
     pub pick: u64 = 0
     pub first: u64 = 0
+    /// The column after the line in `:12:5`, or 0.
+    pub column: u64 = 0
     pub slide: Spring = Spring {}
     pub tall: Spring = Spring {}
     pub bar: Spring = Spring {}

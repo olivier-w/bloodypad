@@ -389,3 +389,19 @@ test "going nowhere keeps the selection" {
         assert s.docs[0].from() == 0 && s.docs[0].to() == 5
     }
 }
+
+test "a line and a column" {
+    provide { ui.WindowHost } {
+        let s = with_text("abc\ndéf\nghi")
+        told(mut s, .Do(.GoLine))
+        told(mut s, .QuickText(":2:3"))
+        assert s.docs[0].caret == 7
+        told(mut s, .QuickText(":2:99"))
+        assert s.docs[0].caret == 8
+        told(mut s, .QuickText(":2"))
+        assert s.docs[0].caret == 4
+        told(mut s, .QuickText(":2:"))
+        told(mut s, .QuickOpen(0))
+        assert s.docs[0].caret == 4 && !s.quick.open
+    }
+}

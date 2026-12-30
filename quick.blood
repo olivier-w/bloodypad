@@ -70,7 +70,9 @@ fn App.sift(mut s: App) {
     let want = s.quick.text.trim()
     let items: Vec<Item> = []
     if want.starts_with(":") {
-        let n = want[1..].trim().parse_u64() ?? 0
+        let colon = std.bytes.find_byte(want, 1, want.len(), ':')
+        let n = want[1..colon].trim().parse_u64() ?? 0
+        s.quick.column = if colon < want.len() { want[colon + 1..].trim().parse_u64() ?? 0 } else { 0 }
         let last = s.docs[s.tab].number(s.docs[s.tab].text.lines() - 1)
         items.push(Item { path: "", name: if n == 0 { "Go to line" } else { "Go to line ${std.num.min(n, last)}" }, place: "1 to $last", source: .Line(std.num.min(n, last)) })
         s.quick.items = move items
@@ -127,7 +129,7 @@ fn App.look_behind(mut s: App, mut m: Meter) needs { ui.WindowHost } {
     s.glide = 0.0
     match s.quick.items[s.quick.pick].source {
         .Line(n) => if n > 0 {
-            s.go_line(n)
+            s.go_line(n, s.quick.column)
             s.show_caret(mut m)
         }
         .Recent | .Folder => if !s.peeking() { s.asks.push(.Peek(s.quick.items[s.quick.pick].path.clone())) }
@@ -135,10 +137,14 @@ fn App.look_behind(mut s: App, mut m: Meter) needs { ui.WindowHost } {
     }
 }
 
-/// Puts the caret on the line numbered `n`.
-pub fn App.go_line(mut s: App, n: u64) {
+/// Puts the caret on the line numbered `n`, before the character numbered `column`.
+pub fn App.go_line(mut s: App, n: u64, column: u64 = 0) {
     let i = s.tab
-    let at = s.docs[i].text.start(s.docs[i].line_numbered(n))
+    let line = s.docs[i].line_numbered(n)
+    let at = s.docs[i].text.start(line)
+    let end = s.docs[i].text.end(line)
+    let left = column
+    while left > 1 && at < end { at = s.docs[i].beside(at, true); left -= 1 }
     s.docs[i].go(at, false)
 }
 
@@ -153,7 +159,7 @@ fn App.choose(mut s: App, mut m: Meter) needs { ui.WindowHost } {
     match source {
         .Tab(id) => if s.tab_of(id) is .Some(k) { s.show(k); s.arrive.land() }
         .Browse => s.asks.push(.Pick)
-        .Line(n) => if n > 0 { s.go_line(n); s.show_caret(mut m) }
+        .Line(n) => if n > 0 { s.go_line(n, s.quick.column); s.show_caret(mut m) }
         .Recent | .Folder | .Typed => {
             if ready && peek is .Some(d) && d.trouble.is_empty() {
                 // It is already on the page: keep it exactly as it is.
