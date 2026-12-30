@@ -90,6 +90,8 @@ fn quick_view(mut v: ui.View<Msg>, s: App, p: Palette) {
                     v.describe_label("Open a file by name")
                     v.on_key(.Down, ui.Mods {}, .QuickMove(1))
                     v.on_key(.Up, ui.Mods {}, .QuickMove(-1))
+                    v.on_key(.PageDown, ui.Mods {}, .QuickBy(MOST_ITEMS.to_i64()))
+                    v.on_key(.PageUp, ui.Mods {}, .QuickBy(0 - MOST_ITEMS.to_i64()))
                     v.on_key(.Tab, ui.Mods {}, .QuickMove(1))
                     v.on_key(.Tab, ui.Mods { shift: true }, .QuickMove(-1))
                     v.on_key(.Escape, ui.Mods {}, .Do(.Dismiss))
