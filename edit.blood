@@ -240,6 +240,7 @@ fn Doc.unit(d: Doc) -> str {
             break
         }
     }
+    if seen == 0 && (d.name.ends_with(".go") || d.name.ends_with(".mk") || std.text.eq_ignore_ascii_case(d.name, "makefile")) { return "\t" }
     if seen == 2 { "  " } else { "    " }
 }
 

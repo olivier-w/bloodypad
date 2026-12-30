@@ -276,3 +276,12 @@ test "comments don't set the indentation" {
     d.indent(false)
     assert look(d) == "/*\n * x\n */\nif {\n  a\n  |"
 }
+
+test "makefiles want tabs" {
+    let d = doc("all:\n|", "Makefile")
+    d.indent(false)
+    assert look(d) == "all:\n\t|"
+    let g = doc("|", "main.go")
+    g.indent(false)
+    assert look(g) == "\t|"
+}
