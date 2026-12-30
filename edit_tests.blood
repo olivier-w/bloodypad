@@ -299,3 +299,20 @@ test "backspace takes a step of indentation" {
     w.erase(false, false)
     assert look(w) == "a  |y"
 }
+
+test "brackets open a step" {
+    let d = doc("  if (x) {|", "a.c")
+    d.crlf = false
+    d.new_line()
+    assert look(d) == "  if (x) {\n    |"
+    let p = doc("f {|}", "a.rs")
+    p.crlf = false
+    p.new_line()
+    assert look(p) == "f {\n    |\n}"
+    p.take_back()
+    assert look(p) == "f {|}"
+    let t = doc("see (|", "a.txt")
+    t.crlf = false
+    t.new_line()
+    assert look(t) == "see (\n|"
+}

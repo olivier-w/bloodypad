@@ -228,7 +228,22 @@ pub fn Doc.new_line(mut d: Doc) {
             with.push("${n + 1}${text[j..j + 1]} ")
         }
     } else if !listed {
-        with.push(text[0..std.num.min(indent_of(text), col)])
+        let indent = text[0..std.num.min(indent_of(text), col)].clone()
+        with.push(indent)
+        let open: u8 = if col > 0 && d.kind == .Code && !d.dressed { text.byte(col - 1) } else { 0 }
+        let shut: u8 = match open { '{' => '}', '[' => ']', '(' => ')', _ => 0 }
+        if shut != 0 {
+            with.push(d.unit())
+            // Between a pair of brackets, the closing one gets a line of its own.
+            let between = d.to() < d.text.len() && d.text.byte(d.to()) == shut
+            d.change(d.from(), d.to(), with, false)
+            if between {
+                let at = d.caret
+                d.change(at, at, "${d.eol()}$indent", true)
+                d.go(at, false)
+            }
+            return
+        }
     }
     d.change(d.from(), d.to(), with, false)
 }
