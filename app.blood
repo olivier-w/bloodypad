@@ -150,7 +150,6 @@ pub struct App {
     pub own_w: f32 = 1100.0
     pub own_h: f32 = 760.0
     pub active: bool = true
-    /// None follows Windows.
     /// Dark or light, or none to go with Windows.
     pub theme: Option<bool> = .Some(true)
     pub system_dark: bool = false

@@ -114,7 +114,7 @@ pub fn Page.scroll(mut p: Page, mut d: Doc, mut m: Meter, dy: f32) needs { ui.Wi
     }
 }
 
-/// Lays out every line on screen. Returns false when it had to move the view to stay on the text.
+/// Lays out every line on screen, moving the view when it would show past the end of the text.
 pub fn Page.fill(mut p: Page, mut d: Doc, mut m: Meter) needs { ui.WindowHost } {
     p.place(mut d, mut m)
     let n = p.lines.len()
