@@ -522,3 +522,8 @@ test "closed files come back in turn" {
         assert s.docs.len() == 2
     }
 }
+
+test "keys that scroll" {
+    assert match typed_key(.Down, ui.Mods { cmd: true }) { .Some(.Wheel { dy, .. }) => dy > 0.0, _ => false }
+    assert match typed_key(.Down, ui.Mods {}) { .Some(.Go { way, .. }) => way == .Down, _ => false }
+}

@@ -51,6 +51,9 @@ fn typed_key(key: ui.KeyIn, mods: ui.Mods) -> Option<Msg> {
     let ctrl = mods.cmd
     let extend = mods.shift
     if mods.opt && !ctrl { return match key { .Up => .Some(.Shift { down: false }), .Down => .Some(.Shift { down: true }), _ => .None } }
+    // A line is 8 points of the wheel.
+    if ctrl && !extend && key is .Up { return .Some(.Wheel { dx: 0.0, dy: -8.0, precise: false, zoom: false }) }
+    if ctrl && !extend && key is .Down { return .Some(.Wheel { dx: 0.0, dy: 8.0, precise: false, zoom: false }) }
     let way: Option<Way> = match key {
         .Left => .Some(if ctrl { .WordLeft } else { .Left })
         .Right => .Some(if ctrl { .WordRight } else { .Right })
