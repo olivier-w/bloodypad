@@ -211,6 +211,7 @@ fn window(mut s: App, lines: Lines) -> u8 needs { ui.WindowHost, ui.desktop.Host
     s.meter = Meter { host: sh.host_handle() }
     let scene = ui.Scene.open<Msg>(4096, s.w, s.h)
     let motion = Pane.motion() != 0
+    s.still = !motion
     if !motion { scene.prefer(.Reduced) }
     let ev = Vec.filled<ui.engine.HostEvent>(32, ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 })
     let text = ui.OutlineText { advance: 8.0 }
@@ -249,7 +250,7 @@ fn window(mut s: App, lines: Lines) -> u8 needs { ui.WindowHost, ui.desktop.Host
         let dt = std.num.min(0.05, (now - last).to_f32() / 1_000_000_000.0)
         last = now
         s.now_ns = now
-        let moving = s.tick(if motion { dt } else { 10.0 }, mut m)
+        let moving = s.tick(dt, mut m)
         if s.stale { s.refresh(mut m); scene.invalidate() }
         // The caret's slow pulse needs far fewer pictures than movement does.
         let beating = !moving && s.beating()

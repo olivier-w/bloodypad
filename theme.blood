@@ -67,6 +67,8 @@ pub fn Spring.at(x: f32) -> Spring { Spring { x, to: x } }
 /// Moves for `dt` seconds. `speed` is how eager it is and `bounce` how much it overshoots, from 0.
 pub fn Spring.step(mut s: Spring, dt: f32, speed: f32, bounce: f32 = 0.0) -> bool {
     if s.x == s.to && s.v == 0.0 { return false }
+    // After this long there is nothing left to see of the way.
+    if dt >= 5.0 { s.land(); return true }
     let left = dt
     while left > 0.0 {
         let h = std.f32.min(left, 0.004)

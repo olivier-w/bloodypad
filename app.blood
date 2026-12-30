@@ -184,6 +184,8 @@ pub struct App {
     /// Files are being held over the window.
     pub drag: bool = false
     pub pool: Spring = Spring {}
+    /// Windows is set to show no animations: everything is where it is going at once.
+    pub still: bool = false
     pub clock: f32 = 0.0
     pub now_ns: u64 = 1
     /// For each face, how far under the middle of its box the baseline is, per point of size.
@@ -293,8 +295,10 @@ pub fn page_id() -> ui.Id { ui.key("root").child("page") }
 // Time
 
 /// Moves everything that is moving. True while there is more to come.
-pub fn App.tick(mut s: App, dt: f32, mut m: Meter) -> bool needs { ui.WindowHost } {
+pub fn App.tick(mut s: App, passed: f32, mut m: Meter) -> bool needs { ui.WindowHost } {
     let busy = false
+    // Things that move take `dt`; things that wait take the time that really passed.
+    let dt = if s.still { 10.0 } else { passed }
     s.shade.to = if s.dark() { 1.0 } else { 0.0 }
     if s.shade.step(dt, 14.0) { busy = true }
     if s.arrive.step(dt, 22.0) { busy = true }
@@ -311,14 +315,14 @@ pub fn App.tick(mut s: App, dt: f32, mut m: Meter) -> bool needs { ui.WindowHost
     s.sheet_in.to = if s.sheet == .None { 0.0 } else { 1.0 }
     if s.sheet_in.step(dt, 26.0, 0.15) { busy = true }
     if s.note_in.to > 0.0 {
-        s.note_age += dt
+        s.note_age += passed
         if s.note_age > std.f32.max(2.6, s.note.len().to_f32() * 0.06) { s.note_in.to = 0.0 }
         busy = true
     }
     if s.note_in.step(dt, 20.0, 0.15) { busy = true }
     s.pool.to = if s.drag { 0.28 } else { 0.0 }
     if s.pool.step(dt, if s.drag { 7.0 } else { 9.0 }) { busy = true }
-    if s.pool.x > 0.0 || s.drag { s.clock += dt; busy = true }
+    if s.pool.x > 0.0 || s.drag { if !s.still { s.clock += dt }; busy = true }
     if s.tick_tabs(dt) { busy = true }
 
     if s.glide != 0.0 {
@@ -330,12 +334,12 @@ pub fn App.tick(mut s: App, dt: f32, mut m: Meter) -> bool needs { ui.WindowHost
     }
     if s.grip > 0 && (s.mouse_y < 0.0 || s.mouse_y > s.page.vh) {
         let past = if s.mouse_y < 0.0 { s.mouse_y } else { s.mouse_y - s.page.vh }
-        s.shift(mut m, std.f32.clamp(past, -90.0, 90.0) * 14.0 * dt)
+        s.shift(mut m, std.f32.clamp(past, -90.0, 90.0) * 14.0 * passed)
         s.refresh(mut m)
         s.reach()
         busy = true
     }
-    if s.bar_seen < 1.6 { s.bar_seen += dt; busy = true }
+    if s.bar_seen < 1.6 { s.bar_seen += passed; busy = true }
     if s.lag_x != 0.0 || s.lag_y != 0.0 {
         let keep = std.f32.exp(-dt * 34.0)
         s.lag_x *= keep
@@ -343,12 +347,12 @@ pub fn App.tick(mut s: App, dt: f32, mut m: Meter) -> bool needs { ui.WindowHost
         if std.f32.abs(s.lag_x) + std.f32.abs(s.lag_y) < 0.3 { s.lag_x = 0.0; s.lag_y = 0.0 }
         busy = true
     }
-    s.calm += dt
+    s.calm += passed
     busy
 }
 
 /// The caret's pulse runs while the window is in use, and rests after a while so as not to keep the computer awake.
-pub fn App.beating(s: App) -> bool { s.active && s.calm < 14.0 && s.caret_at.is_some() && !s.quick.open && s.sheet == .None }
+pub fn App.beating(s: App) -> bool { !s.still && s.active && s.calm < 14.0 && s.caret_at.is_some() && !s.quick.open && s.sheet == .None }
 
 /// How strongly the caret shows, 0 to 1: two quick beats and a rest, like a heart.
 pub fn App.pulse(s: App) -> f32 {

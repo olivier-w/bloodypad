@@ -292,3 +292,16 @@ test "a notch of the wheel is three lines" {
         assert s.glide == 540.0
     }
 }
+
+test "messages stay without animations" {
+    provide { ui.WindowHost } {
+        let s = with_text("one")
+        let m = Meter { host: 0 }
+        s.still = true
+        s.say_so("Not saved.")
+        let _ = s.tick(0.016, mut m)
+        assert s.note_in.x == 1.0 && s.note_age < 1.0 && !s.beating()
+        for _ in 0..200u64 { let _ = s.tick(0.016, mut m) }
+        assert s.note_in.x == 0.0
+    }
+}
