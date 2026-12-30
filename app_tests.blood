@@ -217,3 +217,13 @@ test "typing under a question does nothing" {
         assert std.text.from_utf8_lossy(s.docs[0].text.whole()) == "xone" && s.sheet == .Close(1)
     }
 }
+
+test "copying nothing keeps the clipboard" {
+    provide { ui.WindowHost } {
+        let s = with_text("one\n")
+        s.docs[0].go(4, false)
+        told(mut s, .Do(.Copy))
+        told(mut s, .Do(.Cut))
+        assert s.asks.is_empty() && !s.docs[0].dirty()
+    }
+}

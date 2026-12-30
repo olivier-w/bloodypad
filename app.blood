@@ -789,6 +789,7 @@ fn App.perform(mut s: App, mut m: Meter, asked: Action, move cmds: ui.Cmds<Msg>)
                 // With nothing selected, take the line.
                 let line = s.docs[i].text.line_at(s.docs[i].caret)
                 let (a0, b0) = (s.docs[i].text.start(line), s.docs[i].text.start(line + 1))
+                if a0 == b0 { return cmds }
                 s.asks.push(.Clip(std.text.from_utf8_lossy(s.docs[i].text.take(a0, b0).view_of())))
                 if a == .Cut { s.docs[i].change(a0, b0, [], false); s.edited(mut m) }
             } else {
