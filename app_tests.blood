@@ -453,3 +453,8 @@ test "what is not for reading" {
     assert unreadable("Photo.JPG") && unreadable("a.b.zip")
     assert !unreadable("notes.md") && !unreadable("Makefile") && !unreadable("png") && !unreadable(".env")
 }
+
+test "escaped addresses" {
+    assert unescaped("a%20b%C3%A9.md") == "a bé.md"
+    assert unescaped("100%") == "100%" && unescaped("%zz%2") == "%zz%2" && unescaped("%41") == "A"
+}

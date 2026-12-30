@@ -482,13 +482,28 @@ fn App.press(mut s: App, mut m: Meter, x: f32, y: f32, times: u32, extend: bool,
     s.refresh(mut m)
 }
 
+fn hex_of(b: u8) -> u32 {
+    if b >= '0' && b <= '9' { (b - '0').to_u32() } else if b >= 'a' && b <= 'f' { (b - 'a').to_u32() + 10 } else if b >= 'A' && b <= 'F' { (b - 'A').to_u32() + 10 } else { 16 }
+}
+
+/// `url` with each `%20` and the like turned back into what it stands for.
+pub fn unescaped(url: str) -> str {
+    let out: Vec<u8> = []
+    let i: u64 = 0
+    while i < url.len() {
+        let coded = url.byte(i) == '%' && i + 2 < url.len() && hex_of(url.byte(i + 1)) < 16 && hex_of(url.byte(i + 2)) < 16
+        if coded { out.push((hex_of(url.byte(i + 1)) * 16 + hex_of(url.byte(i + 2))).to_u8()); i += 3 } else { out.push(url.byte(i)); i += 1 }
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
 /// Opens a link from the text: a page in the browser, or a file beside this one.
 fn App.follow_link(mut s: App, url: str) {
     if url.starts_with("http://") || url.starts_with("https://") || url.starts_with("mailto:") { s.asks.push(.Browse(url.clone())); return }
     if url.starts_with("#") || url.contains("://") || s.docs[s.tab].path.is_empty() { return }
     let end: u64 = 0
     while end < url.len() && url.byte(end) != '#' { end += 1 }
-    let part = url[0..end].clone().replace("%20", " ").replace("/", "\\")
+    let part = unescaped(url[0..end].clone()).replace("/", "\\")
     let path = if part.len() > 1 && part.byte(1) == ':' { part.clone() } else { "${folder_of(s.docs[s.tab].path)}\\$part" }
     s.open(std.path.normalize_in(.Windows, path))
 }
