@@ -122,24 +122,31 @@ static void drag_at(POINTL at) {
     drag_y = (float)p.y / scale_of(window);
 }
 
+// What to do with the files, out of what the program they come from allows.
+static DWORD drag_effect(DWORD allowed) {
+    if (!drag_files) return DROPEFFECT_NONE;
+    return allowed & DROPEFFECT_COPY ? DROPEFFECT_COPY : allowed & DROPEFFECT_LINK;
+}
+
 static HRESULT STDMETHODCALLTYPE drag_enter(IDropTarget *self, IDataObject *data, DWORD keys, POINTL at, DWORD *effect) {
     (void)self; (void)keys;
     drag_files = IDataObject_QueryGetData(data, &file_format) == S_OK;
     drag_over = drag_files;
     drag_at(at);
-    *effect = drag_files ? DROPEFFECT_COPY : DROPEFFECT_NONE;
+    *effect = drag_effect(*effect);
     return S_OK;
 }
 static HRESULT STDMETHODCALLTYPE drag_move(IDropTarget *self, DWORD keys, POINTL at, DWORD *effect) {
     (void)self; (void)keys;
     drag_at(at);
-    *effect = drag_files ? DROPEFFECT_COPY : DROPEFFECT_NONE;
+    *effect = drag_effect(*effect);
     return S_OK;
 }
 static HRESULT STDMETHODCALLTYPE drag_leave(IDropTarget *self) { (void)self; drag_over = 0; return S_OK; }
 static HRESULT STDMETHODCALLTYPE drag_drop(IDropTarget *self, IDataObject *data, DWORD keys, POINTL at, DWORD *effect) {
     (void)self; (void)keys;
     STGMEDIUM got;
+    DWORD done = drag_effect(*effect);
     drag_over = 0;
     drag_at(at);
     *effect = DROPEFFECT_NONE;
@@ -160,7 +167,7 @@ static HRESULT STDMETHODCALLTYPE drag_drop(IDropTarget *self, IDataObject *data,
     }
     ReleaseStgMedium(&got);
     if (window) SetForegroundWindow(window);
-    *effect = DROPEFFECT_COPY;
+    *effect = done;
     return S_OK;
 }
 
