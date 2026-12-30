@@ -111,7 +111,9 @@ pub fn Doc.language(d: Doc) -> str {
             match ext {
                 "" => "Text"
                 "RS" => "Rust", "PY" | "PYW" => "Python", "JS" | "MJS" | "CJS" => "JavaScript", "TS" | "MTS" => "TypeScript", "BLOOD" => "Blood"
-                "C" | "H" => "C", "CPP" | "CC" | "HPP" => "C++", "CS" => "C#", "KT" => "Kotlin", "SWIFT" => "Swift", "JAVA" => "Java", "SH" => "Shell"
+                "C" | "H" => "C", "CPP" | "CC" | "HPP" => "C++", "CS" => "C#", "KT" => "Kotlin", "SWIFT" => "Swift", "JAVA" => "Java", "SH" | "BASH" | "ZSH" | "FISH" | "BASHRC" | "ZSHRC" => "Shell"
+                "CXX" | "HXX" | "INL" => "C++", "M" | "MM" => "Objective-C", "KTS" => "Kotlin", "JSX" => "JavaScript", "TSX" | "CTS" => "TypeScript", "GO" => "Go", "RB" => "Ruby", "LUA" => "Lua"
+                "PS1" | "PSM1" => "PowerShell", "BAT" | "CMD" => "Batch", "DIFF" | "PATCH" => "Diff", "YML" => "YAML", "HTM" => "HTML", "ZIG" => "Zig", "IPYNB" => "Notebook"
                 "LOG" => "Log", _ => ext
             }
         }

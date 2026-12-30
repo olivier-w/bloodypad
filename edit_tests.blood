@@ -432,3 +432,8 @@ test "files of shell" {
 test "files of Markdown" {
     assert kind_of("paper.Rmd").0 == .Prose && kind_of("rules.mdc").0 == .Prose
 }
+
+test "names of languages" {
+    assert doc("|", "a.ps1").language() == "PowerShell" && doc("|", "a.yml").language() == "YAML"
+    assert doc("|", "a.tsx").language() == "TypeScript" && doc("|", "a.css").language() == "CSS"
+}
