@@ -268,3 +268,15 @@ test "sideways ends with the text" {
         assert s.docs[0].side == 0.0
     }
 }
+
+test "small turns add up to a step" {
+    provide { ui.WindowHost } {
+        let s = with_text("one")
+        told(mut s, .Wheel { dx: 0.0, dy: -24.0, precise: false, zoom: true })
+        assert (s.page.zoom * 10.0 + 0.5).to_u64() == 11
+        for _ in 0..3u64 { told(mut s, .Wheel { dx: 0.0, dy: 2.0, precise: false, zoom: true }) }
+        assert (s.page.zoom * 10.0 + 0.5).to_u64() == 11
+        told(mut s, .Wheel { dx: 0.0, dy: 2.0, precise: false, zoom: true })
+        assert (s.page.zoom * 10.0 + 0.5).to_u64() == 10
+    }
+}

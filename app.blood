@@ -169,6 +169,8 @@ pub struct App {
     pub scrolling: bool = false
     /// Scrolling still to come.
     pub glide: f32 = 0.0
+    /// Zooming that is not yet a whole step.
+    pub pinch: f32 = 0.0
     /// 0 as a page appears, 1 when it is there.
     pub arrive: Spring = Spring { x: 1.0, to: 1.0 }
     /// The caret trails behind its true place by this much.
@@ -633,7 +635,11 @@ pub fn act(mut s: App, mut m: Meter, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
         .Release => { s.grip = 0; s.stale = true }
         .Over(on) => { s.over = on }
         .Wheel { dx, dy, precise, zoom } => {
-            if zoom { if dy != 0.0 { s.zoom(s.page.zoom + (if dy < 0.0 { 0.1 } else { -0.1 })) } }
+            if zoom {
+                s.pinch += dy
+                // A notch of a wheel is 8 or more; a touchpad sends many small bits.
+                if std.f32.abs(s.pinch) >= 8.0 { s.zoom(s.page.zoom + (if s.pinch < 0.0 { 0.1 } else { -0.1 })); s.pinch = 0.0 }
+            }
             else {
                 if !s.page.wrap && dx != 0.0 {
                     let widest: f32 = 0.0
