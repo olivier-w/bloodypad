@@ -239,3 +239,12 @@ test "bold is for Markdown" {
         assert std.text.from_utf8_lossy(s.docs[0].text.whole()) == "**one**"
     }
 }
+
+test "selecting everything forgets the column" {
+    provide { ui.WindowHost } {
+        let s = with_text("one\ntwo")
+        s.docs[0].aim = .Some(3.0)
+        told(mut s, .Do(.SelectAll))
+        assert s.docs[0].aim is .None && s.docs[0].picked() == 7
+    }
+}
