@@ -81,3 +81,10 @@ test "brackets in addresses" {
     assert address_at("(https://a.b/x)", 6) == .Some("https://a.b/x")
     assert address_at("(https://a.b/x_(y)).", 6) == .Some("https://a.b/x_(y)")
 }
+
+test "addresses with spaces and brackets" {
+    assert address_at("[a](<my file.md>)", 1) == .Some("my file.md")
+    assert address_at("[a](x_\\(y\\).md) b", 1) == .Some("x_(y).md")
+    assert address_at("[a]()", 1) == .Some("")
+    assert address_at("[a](b \"title\")", 1) == .Some("b")
+}
