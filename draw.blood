@@ -424,7 +424,7 @@ fn tab(mut v: ui.View<Msg>, s: App, p: Palette, i: u64) {
                 _ => ui.Reply.Pass
             }
         }
-        v.describe(0, s.label(k))
+        v.describe(0, if d.dirty() { "${s.label(k)}, not saved" } else { s.label(k) })
     }
 }
 
