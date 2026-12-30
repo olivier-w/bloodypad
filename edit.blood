@@ -406,11 +406,31 @@ pub fn Doc.wrap_in(mut d: Doc, mark: str) {
     }
 }
 
-/// Moves the selected lines up or down past their neighbor.
-pub fn Doc.shift_lines(mut d: Doc, down: bool) {
+/// The first and last line of the selection. One that ends at the very start of a line leaves that line out.
+fn Doc.whole_lines(d: Doc) -> (u64, u64) {
     let first = d.text.line_at(d.from())
     let last = d.text.line_at(d.to())
     if last > first && d.to() == d.text.start(last) { last -= 1 }
+    (first, last)
+}
+
+/// Puts a copy of the selected lines under them, and the selection on the copy.
+pub fn Doc.duplicate(mut d: Doc) {
+    let (first, last) = d.whole_lines()
+    let end = d.text.end(last)
+    let with: Vec<u8> = []
+    with.push_str(d.eol())
+    d.text.append_to(d.text.start(first), end, mut with)
+    let caret = d.caret + with.len()
+    let anchor = d.anchor + with.len()
+    d.change(end, end, with.view_of(), false)
+    d.caret = caret
+    d.anchor = anchor
+}
+
+/// Moves the selected lines up or down past their neighbor.
+pub fn Doc.shift_lines(mut d: Doc, down: bool) {
+    let (first, last) = d.whole_lines()
     if (down && last + 1 >= d.text.lines()) || (!down && first == 0) { return }
     let a = if down { first } else { first - 1 }
     let mid = if down { last + 1 } else { first }

@@ -83,6 +83,7 @@ fn typed_key(key: ui.KeyIn, mods: ui.Mods) -> Option<Msg> {
             if ch == 'c' { return .Some(.Do(.Copy)) }
             if ch == 'v' { return .Some(.Do(.Paste)) }
             if ch == 'a' { return .Some(.Do(.SelectAll)) }
+            if ch == 'd' { return .Some(.Do(.Double)) }
             .None
         }
         _ => .None

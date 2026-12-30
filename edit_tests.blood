@@ -365,3 +365,14 @@ test "an apostrophe inside a word" {
     assert d.word_at(10) == (9, 13)
     assert doc("x='a'", "a.py").word_at(3) == (3, 4)
 }
+
+test "copying lines below" {
+    let d = doc("one|\ntwo", "a.txt")
+    d.duplicate()
+    assert look(d) == "one\none|\ntwo"
+    let s = doc("^a\nb\n|c", "a.txt")
+    s.duplicate()
+    assert look(s) == "a\nb\n^a\nb\n|c"
+    s.take_back()
+    assert look(s) == "^a\nb\n|c"
+}

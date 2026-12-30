@@ -10,7 +10,7 @@ const BUTTONS: f32 = 138.0
 pub enum Action {
     New, Open, Save, SaveAs, Close, Shut, NextTab, PrevTab, Quick, GoLine, Find, Replace, FindNext, FindPrev, ReplaceOne, ReplaceAll, MatchCase
     Dismiss, Undo, Redo, Cut, Copy, Paste, SelectAll, Bold, Italic, Dress, Wrap, Breaks, ZoomIn, ZoomOut, ZoomReset, Theme, Reveal, Minimize, Maximize
-    SaveIt, DropIt, Reopen, Tick
+    SaveIt, DropIt, Reopen, Tick, Double
 }
 
 @derive(Copy, Eq)
@@ -884,6 +884,7 @@ fn App.perform(mut s: App, mut m: Meter, asked: Action, move cmds: ui.Cmds<Msg>)
             if task { s.docs[i].tick_box(line) } else { s.docs[i].new_line() }
             s.edited(mut m)
         }
+        .Double => if ready { s.docs[i].duplicate(); s.edited(mut m) }
         .Minimize => s.asks.push(.Minimize)
         .Maximize => s.asks.push(.Maximize)
         .SaveIt => if s.sheet != .None { s.asks.push(.Save { id: s.docs[i].id, again: s.docs[i].lossy, shut: true }) }
