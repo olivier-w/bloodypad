@@ -91,6 +91,15 @@ pub fn heading_end(line: [u8], body: u64) -> u64 {
     i
 }
 
+/// How a link names the heading `text`: small letters, with dashes for the spaces.
+pub fn slug_of(text: str) -> str {
+    let out = ""
+    for c in std.text.ascii_lower_str(text).chars() {
+        if c == ' ' { out.push("-") } else if c >= 0x80 || c == '-' || c == '_' || std.text.is_ascii_alnum(c.to_u8()) { out.push_char(c) }
+    }
+    out
+}
+
 fn is_rule(line: [u8], from: u64, c: u8) -> bool {
     let count: u64 = 0
     for i in from..line.len() {

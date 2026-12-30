@@ -254,6 +254,20 @@ fn fence_language(info: str) -> str {
 /// Whether `line` is inside a block of code in Markdown.
 pub fn Doc.in_fence(mut d: Doc, line: u64) -> bool { d.dressed && d.flow_at(line).fence != 0 }
 
+/// The line of the heading that a link calls `slug`.
+pub fn Doc.heading(mut d: Doc, slug: str) -> Option<u64> {
+    let want = std.text.ascii_lower_str(slug)
+    let f = d.flow_at(0)
+    let spans: Vec<syntax.Span> = []
+    for i in 0..d.text.lines() {
+        let text = d.line_text(i)
+        if f.step(text, true, mut spans) != .Body { continue }
+        let s = shape_of(text)
+        if s.block == .Heading && slug_of(text[s.body..heading_end(text, s.body)].clone()) == want { return .Some(i) }
+    }
+    .None
+}
+
 pub fn Doc.line_text(d: Doc, line: u64) -> str { std.text.from_utf8_lossy(d.text.take(d.text.start(line), d.text.end(line)).view_of()) }
 
 /// The highlighter's state at the start of `line`. Far past anything read so far it is a guess,

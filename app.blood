@@ -460,7 +460,7 @@ fn App.press(mut s: App, mut m: Meter, x: f32, y: f32, times: u32, extend: bool,
     }
     if follow && s.docs[i].dressed {
         let start = s.docs[i].text.start(line)
-        if address_at(s.docs[i].line_text(line), at - start) is .Some(url) { s.follow_link(url); return }
+        if address_at(s.docs[i].line_text(line), at - start) is .Some(url) { s.follow_link(mut m, url); return }
     }
     s.mouse_x = x
     s.mouse_y = y
@@ -498,10 +498,19 @@ pub fn unescaped(url: str) -> str {
 }
 
 /// Opens a link from the text: a page in the browser, or a file beside this one.
-fn App.follow_link(mut s: App, url: str) {
+fn App.follow_link(mut s: App, mut m: Meter, url: str) needs { ui.WindowHost } {
+    if url.starts_with("#") {
+        let i = s.tab
+        if s.docs[i].heading(unescaped(url[1..].clone())) is .Some(line) {
+            let at = s.docs[i].text.start(line)
+            s.docs[i].go(at, false)
+            s.show_caret(mut m)
+        } else { s.say_so("No heading is called that") }
+        return
+    }
     if url.starts_with("http://") || url.starts_with("https://") || url.starts_with("mailto:") { s.asks.push(.Browse(url.clone())); return }
     if url.starts_with("file:///") { s.open(std.path.normalize_in(.Windows, unescaped(url[8..].clone()).replace("/", "\\"))); return }
-    if url.starts_with("#") || url.contains("://") { return }
+    if url.contains("://") { return }
     let end: u64 = 0
     while end < url.len() && url.byte(end) != '#' { end += 1 }
     let part = unescaped(url[0..end].clone()).replace("/", "\\")

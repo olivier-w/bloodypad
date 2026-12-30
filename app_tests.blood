@@ -460,17 +460,34 @@ test "escaped addresses" {
 }
 
 test "links to files" {
-    let s = fresh_app()
-    s.follow_link("file:///C:/a%20b/c.md")
-    assert s.docs[0].path == "C:\\a b\\c.md"
-    s.follow_link("../d.md#part")
-    assert s.docs[1].path == "C:\\d.md"
+    provide { ui.WindowHost } {
+        let m = Meter { host: 0 }
+        let s = fresh_app()
+        s.follow_link(mut m, "file:///C:/a%20b/c.md")
+        assert s.docs[0].path == "C:\\a b\\c.md"
+        s.follow_link(mut m, "../d.md#part")
+        assert s.docs[1].path == "C:\\d.md"
+    }
 }
 
 test "links from a page without a place" {
-    let s = fresh_app()
-    s.follow_link("other.md")
-    assert s.asks.is_empty() && !s.note.is_empty()
-    s.follow_link("C:/other.md")
-    assert s.docs[0].path == "C:\\other.md"
+    provide { ui.WindowHost } {
+        let m = Meter { host: 0 }
+        let s = fresh_app()
+        s.follow_link(mut m, "other.md")
+        assert s.asks.is_empty() && !s.note.is_empty()
+        s.follow_link(mut m, "C:/other.md")
+        assert s.docs[0].path == "C:\\other.md"
+    }
+}
+
+test "links within the page" {
+    provide { ui.WindowHost } {
+        let m = Meter { host: 0 }
+        let s = with_text("[x](#what-is-it)\n```\n# What is it\n```\n## What *is* it? ##\n")
+        s.follow_link(mut m, "#What-is-it")
+        assert s.docs[0].text.line_at(s.docs[0].caret) == 4 && s.note.is_empty()
+        s.follow_link(mut m, "#nowhere")
+        assert !s.note.is_empty()
+    }
 }
