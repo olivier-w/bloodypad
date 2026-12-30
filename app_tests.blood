@@ -587,3 +587,10 @@ test "columns lean to their side" {
         assert std.f32.abs(long - short) < 0.01 && s.page.lines[3].x_of(8) > s.page.lines[2].x_of(8)
     }
 }
+
+test "paths that are given are whole" {
+    provide { std.sys.Host } {
+        assert whole_path("no such file.txt").ends_with("\\no such file.txt") && whole_path("no such file.txt").len() > 20
+        assert whole_path("C:\\no such\\file.txt") == "C:\\no such\\file.txt"
+    }
+}

@@ -290,12 +290,20 @@ fn window(mut s: App, lines: Lines) -> u8 needs { ui.WindowHost, ui.desktop.Host
     0
 }
 
+/// `path` from the start of its drive. Another window may be asked to open it, and that has a folder of its own.
+fn whole_path(path: str) -> str needs { std.sys.Fs } {
+    let real = std.sys.Fs.resolve(path) catch { std.sys.IoError { .. } => "" }
+    if !real.is_empty() { return real }
+    let here = std.sys.Fs.resolve(".") catch { std.sys.IoError { .. } => return path.clone() }
+    std.path.normalize_in(.Windows, std.path.join_in(.Windows, here, path))
+}
+
 pub fn main() -> u8 {
     provide { std.sys.Host, Pane, ui.WindowHost, ui.desktop.Host.Live, std.tasks.PoolTasks } {
         let args = std.os.args()
         let shot = args.contains("--capture")
         let paths: Vec<str> = []
-        for a in args { if !a.starts_with("--") { paths.push(std.sys.Fs.resolve(a) catch { std.sys.IoError { .. } => a.clone() }) } }
+        for a in args { if !a.starts_with("--") { paths.push(whole_path(a)) } }
         if !shot && !args.contains("--new-window") {
             let all = ""
             for p in paths { all.push("$p\n") }
