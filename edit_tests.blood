@@ -270,3 +270,9 @@ test "backspaces are undone together" {
     f.do_again()
     assert look(f) == "|c"
 }
+
+test "comments don't set the indentation" {
+    let d = doc("/*\n * x\n */\nif {\n  a\n|", "a.c")
+    d.indent(false)
+    assert look(d) == "/*\n * x\n */\nif {\n  a\n  |"
+}

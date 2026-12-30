@@ -232,7 +232,11 @@ fn Doc.unit(d: Doc) -> str {
         if at >= d.text.end(i) { continue }
         if d.text.byte(at) == '\t' { return "\t" }
         if d.text.byte(at) == ' ' {
-            while at < d.text.end(i) && d.text.byte(at) == ' ' { at += 1; seen += 1 }
+            let run: u64 = 0
+            while at < d.text.end(i) && d.text.byte(at) == ' ' { at += 1; run += 1 }
+            // An odd number is most likely the stars of a long comment.
+            if run % 2 == 1 { continue }
+            seen = run
             break
         }
     }
