@@ -420,7 +420,7 @@ fn tab(mut v: ui.View<Msg>, s: App, p: Palette, i: u64) {
         }
         v.on_input { move e =>
             match e.kind {
-                .Down { button, .. } => ui.Reply.Send(if button == .Middle { .CloseTab(id) } else { .Tab(id) })
+                .Down { button, .. } => if button == .Middle { ui.Reply.Send(.CloseTab(id)) } else if button == .Left { ui.Reply.Send(.Tab(id)) } else { ui.Reply.Take }
                 _ => ui.Reply.Pass
             }
         }
