@@ -442,6 +442,14 @@ pub fn Doc.delete_lines(mut d: Doc) {
     d.go(at, false)
 }
 
+/// Selects the line of the caret with its line break; again, the next one as well.
+pub fn Doc.select_lines(mut d: Doc) {
+    let from = d.text.start(d.text.line_at(d.from()))
+    let to = d.text.start(d.text.line_at(d.to()) + 1)
+    d.go(from, false)
+    d.go(to, true)
+}
+
 /// Moves the selected lines up or down past their neighbor.
 pub fn Doc.shift_lines(mut d: Doc, down: bool) {
     let (first, last) = d.whole_lines()

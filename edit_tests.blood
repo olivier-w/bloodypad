@@ -391,3 +391,13 @@ test "deleting lines" {
     s.delete_lines()
     assert look(s) == "|c"
 }
+
+test "selecting lines" {
+    let d = doc("one\nt|wo\nthree", "a.txt")
+    d.select_lines()
+    assert look(d) == "one\n^two\n|three"
+    d.select_lines()
+    assert look(d) == "one\n^two\nthree|"
+    d.select_lines()
+    assert look(d) == "one\n^two\nthree|"
+}
