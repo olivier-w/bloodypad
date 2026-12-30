@@ -209,6 +209,7 @@ fn window(mut s: App, lines: Lines) -> u8 needs { ui.WindowHost, ui.desktop.Host
     fonts(mut sh)
     let _ = Pane.frame(sh.host_handle(), s.w.to_i32(), s.h.to_i32(), if s.dark() { 1 } else { 0 })
     defer Pane.unframe()
+    if s.maximized { Pane.window(1) }
     s.meter = Meter { host: sh.host_handle() }
     let scene = ui.Scene.open<Msg>(4096, s.w, s.h)
     s.still = Pane.motion() == 0

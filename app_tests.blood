@@ -568,3 +568,10 @@ test "the size of the window is remembered" {
     assert s.own_w == 480.0 && s.own_h == 8000.0
     assert s.memory().contains("size=480x8000")
 }
+
+test "a maximized window is remembered" {
+    let s = fresh_app()
+    assert !s.memory().contains("maximized")
+    s.recall("maximized=1\n")
+    assert s.maximized && s.memory().contains("maximized=1")
+}

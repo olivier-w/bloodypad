@@ -137,6 +137,7 @@ pub fn App.recall(mut s: App, text: str) {
                     s.own_h = std.f32.clamp((value[x + 1..].parse_u64() ?? 760).to_f32(), 320.0, 8000.0)
                 }
             }
+            "maximized" => { s.maximized = value == "1" }
             "wrap" => { s.page.wrap = value != "0" }
             "recent" => if s.recents.len() < 40 && !value.is_empty() { s.recents.push(move value) }
             _ => {}
@@ -148,6 +149,7 @@ pub fn App.memory(s: App) -> str {
     let out = "theme=${match s.theme { .None => "system", .Some(dark) => if dark { "dark" } else { "light" } }}\n"
     out.push("zoom=${(s.page.zoom * 100.0 + 0.5).to_u64()}\nwrap=${if s.page.wrap { "1" } else { "0" }}\n")
     out.push("size=${(s.own_w + 0.5).to_u64()}x${(s.own_h + 0.5).to_u64()}\n")
+    if s.maximized { out.push("maximized=1\n") }
     for r in s.recents { out.push("recent=$r\n") }
     out
 }
