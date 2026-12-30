@@ -108,37 +108,60 @@ fn class_of(b: u8) -> u8 {
     if b == '\n' || b == '\r' { 2 } else if b == ' ' || b == '\t' { 0 } else if wordy(b) || b == '_' { 1 } else { 3 }
 }
 
+/// The class of the character that the byte at `i` is part of.
+fn Doc.class_at(d: Doc, i: u64) -> u8 {
+    let b = d.text.byte(i)
+    if b < 0x80 { return class_of(b) }
+    let j = i
+    while j > 0 && i - j < 3 && d.text.byte(j) & 0xC0 == 0x80 { j -= 1 }
+    let one = d.text.byte(j)
+    let two: u8 = if j + 1 < d.text.len() { d.text.byte(j + 1) } else { 0 }
+    let three: u8 = if j + 2 < d.text.len() { d.text.byte(j + 2) } else { 0 }
+    // The space that does not break, then « » and their neighbors.
+    if one == 0xC2 { return if two == 0xA0 { 0 } else if two == 0xAA || two == 0xB5 || two == 0xBA { 1 } else { 3 } }
+    if one == 0xE2 && two == 0x80 {
+        if three <= 0x8A { return 0 }
+        // The joiners inside of emoji, and the apostrophe.
+        return if three == 0x8C || three == 0x8D || three == 0x99 { 1 } else { 3 }
+    }
+    if one == 0xE3 && two == 0x80 {
+        if three == 0x80 { return 0 }
+        if three <= 0x82 || (three >= 0x88 && three <= 0x91) || (three >= 0x94 && three <= 0x9F) { return 3 }
+    }
+    1
+}
+
 pub fn Doc.next_word(d: Doc, from: u64) -> u64 {
     let at = from
     let n = d.text.len()
     if at >= n { return n }
-    let c = class_of(d.text.byte(at))
+    let c = d.class_at(at)
     if c == 2 { return d.beside(at, true) }
-    while at < n && class_of(d.text.byte(at)) == c { at += 1 }
-    while at < n && class_of(d.text.byte(at)) == 0 { at += 1 }
+    while at < n && d.class_at(at) == c { at += 1 }
+    while at < n && d.class_at(at) == 0 { at += 1 }
     at
 }
 
 pub fn Doc.prev_word(d: Doc, from: u64) -> u64 {
     let at = from
-    while at > 0 && class_of(d.text.byte(at - 1)) == 0 { at -= 1 }
+    while at > 0 && d.class_at(at - 1) == 0 { at -= 1 }
     if at == 0 { return 0 }
-    let c = class_of(d.text.byte(at - 1))
+    let c = d.class_at(at - 1)
     if c == 2 { return if at == from { d.beside(at, false) } else { at } }
-    while at > 0 && class_of(d.text.byte(at - 1)) == c { at -= 1 }
+    while at > 0 && d.class_at(at - 1) == c { at -= 1 }
     at
 }
 
 /// The word around `at`, for a double click.
 pub fn Doc.word_at(d: Doc, at: u64) -> (u64, u64) {
     let n = d.text.len()
-    let c: u8 = if at < n && class_of(d.text.byte(at)) != 2 { class_of(d.text.byte(at)) } else if at > 0 { class_of(d.text.byte(at - 1)) } else { return (at, at) }
-    if at > 0 && c != 1 && class_of(d.text.byte(at - 1)) == 1 { c = 1 }
+    let c: u8 = if at < n && d.class_at(at) != 2 { d.class_at(at) } else if at > 0 { d.class_at(at - 1) } else { return (at, at) }
+    if at > 0 && c != 1 && d.class_at(at - 1) == 1 { c = 1 }
     if c == 2 { return (at, at) }
     let from = at
     let to = at
-    while from > 0 && class_of(d.text.byte(from - 1)) == c { from -= 1 }
-    while to < n && class_of(d.text.byte(to)) == c { to += 1 }
+    while from > 0 && d.class_at(from - 1) == c { from -= 1 }
+    while to < n && d.class_at(to) == c { to += 1 }
     (from, to)
 }
 

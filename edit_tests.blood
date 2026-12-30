@@ -351,3 +351,10 @@ test "a file read again keeps the caret on a character" {
     d.fill(.Utf8, false, Text.of(std.bytes.of_str("x")))
     assert look(d) == "x|"
 }
+
+test "words end at typographic marks" {
+    let d = doc("a “café” — it", "a.md")
+    assert d.word_at(6) == (5, 10)
+    assert d.next_word(0) == 2 && d.next_word(2) == 5
+    assert d.prev_word(10) == 5
+}
