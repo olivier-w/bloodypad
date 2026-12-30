@@ -210,9 +210,8 @@ fn window(mut s: App, lines: Lines) -> u8 needs { ui.WindowHost, ui.desktop.Host
     defer Pane.unframe()
     s.meter = Meter { host: sh.host_handle() }
     let scene = ui.Scene.open<Msg>(4096, s.w, s.h)
-    let motion = Pane.motion() != 0
-    s.still = !motion
-    if !motion { scene.prefer(.Reduced) }
+    s.still = Pane.motion() == 0
+    if s.still { scene.prefer(.Reduced) }
     let ev = Vec.filled<ui.engine.HostEvent>(32, ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 })
     let text = ui.OutlineText { advance: 8.0 }
     // A small file is ready before the window is: show both at once.
@@ -234,7 +233,12 @@ fn window(mut s: App, lines: Lines) -> u8 needs { ui.WindowHost, ui.desktop.Host
         if s.take_paths() { scene.invalidate() }
         let happened = Pane.events()
         if happened & CLOSING != 0 { s.quit(); scene.invalidate() }
-        if happened & SETTINGS != 0 { s.system_dark = Pane.dark() != 0; scene.invalidate() }
+        if happened & SETTINGS != 0 {
+            s.system_dark = Pane.dark() != 0
+            s.still = Pane.motion() == 0
+            scene.prefer(if s.still { .Reduced } else { .Full })
+            scene.invalidate()
+        }
         if happened & ACTIVE != 0 { s.active = true; s.calm = 0.0; s.check_disk(); scene.invalidate() }
         if happened & INACTIVE != 0 { s.active = false; s.over = false; scene.invalidate() }
         let drag_x: f32 = 0.0
