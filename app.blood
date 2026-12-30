@@ -312,7 +312,7 @@ pub fn App.tick(mut s: App, dt: f32, mut m: Meter) -> bool needs { ui.WindowHost
     if s.sheet_in.step(dt, 26.0, 0.15) { busy = true }
     if s.note_in.to > 0.0 {
         s.note_age += dt
-        if s.note_age > 2.6 { s.note_in.to = 0.0 }
+        if s.note_age > std.f32.max(2.6, s.note.len().to_f32() * 0.06) { s.note_in.to = 0.0 }
         busy = true
     }
     if s.note_in.step(dt, 20.0, 0.15) { busy = true }
