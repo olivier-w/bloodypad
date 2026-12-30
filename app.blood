@@ -42,6 +42,7 @@ pub enum Msg {
     QuickOpen(u64)
     OpenPath(str)
     ScrollTo(f32)
+    ScrollHold(f32)
     ScrollEnd
 }
 
@@ -176,6 +177,8 @@ pub struct App {
     pub mouse_y: f32 = 0.0
     pub over: bool = false
     pub scrolling: bool = false
+    /// How far down the scrollbar it is held, or below 0 for its middle.
+    pub hold: f32 = -1.0
     /// Scrolling still to come.
     pub glide: f32 = 0.0
     /// Zooming that is not yet a whole step.
@@ -755,7 +758,8 @@ pub fn act(mut s: App, mut m: Meter, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
             s.stale = true
             s.bar_seen = 0.0
         }
-        .ScrollEnd => { s.scrolling = false }
+        .ScrollHold(at) => { s.scrolling = true; s.hold = at; s.glide = 0.0; s.bar_seen = 0.0 }
+        .ScrollEnd => { s.scrolling = false; s.hold = -1.0 }
         .Do(a) => cmds = s.perform(mut m, a, move cmds)
     }
     cmds

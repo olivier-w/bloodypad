@@ -284,18 +284,20 @@ fn scrollbar(mut v: ui.View<Msg>, s: App, p: Palette) {
     let at = (d.top.to_f32() + (if first > 0.0 { std.f32.min(1.0, d.off / first) } else { 0.0 })) / n
     let track = vh - long
     let wide: f32 = 14.0
+    let head = 3.0 + at * (track - 6.0)
+    let hold = if s.hold < 0.0 { long / 2.0 } else { s.hold }
     v.col("bar", ui.Box { w: .Fixed(s.w), h: .Fixed(STRIP + vh), pad: ui.Insets { left: s.w - wide, top: STRIP } }) { mut v =>
         v.stack("at", ui.Box { w: .Fixed(wide), h: .Fixed(vh) }) { mut v =>
             let near = v.hover_within(v.scope_id()) || s.scrolling
             let seen = if near { 1.0 } else { clamp01(1.6 - s.bar_seen) * 0.8 + 0.2 }
             let w: f32 = if near { 7.0 } else { 4.0 }
-            block(mut v, wide - w - 3.0, 3.0 + at * (track - 6.0), w, long, (if s.scrolling { p.soft } else { p.faint }).scale_alpha(0.75 * seen), w / 2.0)
+            block(mut v, wide - w - 3.0, head, w, long, (if s.scrolling { p.soft } else { p.faint }).scale_alpha(0.75 * seen), w / 2.0)
         }
         // On the bar itself: the column around it covers the page.
         v.on_input { move e =>
             match e.kind {
-                .Down { button, .. } => if button == .Left { ui.Reply.Send(.ScrollTo((e.y - long / 2.0) / track)) } else { ui.Reply.Pass }
-                .Move => if s.scrolling { ui.Reply.Send(.ScrollTo((e.y - long / 2.0) / track)) } else { ui.Reply.Pass }
+                .Down { button, .. } => if button != .Left { ui.Reply.Pass } else if e.y >= head && e.y < head + long { ui.Reply.Send(.ScrollHold(e.y - head)) } else { ui.Reply.Send(.ScrollTo((e.y - long / 2.0) / track)) }
+                .Move => if s.scrolling { ui.Reply.Send(.ScrollTo((e.y - hold) / track)) } else { ui.Reply.Pass }
                 .Up { .. } | .Cancel => ui.Reply.Send(.ScrollEnd)
                 _ => ui.Reply.Pass
             }

@@ -606,3 +606,13 @@ test "leaving counts what is left" {
         assert s.more_unsaved() == 1
     }
 }
+
+test "holding the scrollbar moves nothing" {
+    provide { ui.WindowHost } {
+        let s = with_text("one\ntwo")
+        told(mut s, .ScrollHold(12.0))
+        assert s.scrolling && s.hold == 12.0 && s.docs[0].top == 0
+        told(mut s, .ScrollEnd)
+        assert !s.scrolling && s.hold < 0.0
+    }
+}
