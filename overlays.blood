@@ -32,7 +32,6 @@ fn find_bar(mut v: ui.View<Msg>, s: App, p: Palette) {
             v.on_key(.Escape, ui.Mods {}, .Do(.Dismiss))
             v.on_key(.Enter, ui.Mods {}, .Do(.FindNext))
             v.on_key(.Enter, ui.Mods { shift: true }, .Do(.FindPrev))
-            v.on_key(.Char { ch: 'c' }, ui.Mods { opt: true }, .Do(.MatchCase))
             let n = s.find.places.len()
             let at = s.match_at()
             let all = if n == MOST_MATCHES { "${grouped(n)}+" } else { grouped(n) }
@@ -46,7 +45,6 @@ fn find_bar(mut v: ui.View<Msg>, s: App, p: Palette) {
                 entry(mut v, "with", 7.0, 46.0, field, "Replace with", s.find.with, 13.5, p, { move text => .WithText(move text) })
                 v.on_key(.Escape, ui.Mods {}, .Do(.Dismiss))
                 v.on_key(.Enter, ui.Mods {}, .Do(.ReplaceOne))
-                v.on_key(.Char { ch: 'c' }, ui.Mods { opt: true }, .Do(.MatchCase))
                 word_button(mut v, "one", field + 14.0, 48.0, 84.0, 28.0, "Replace", p, false, .Do(.ReplaceOne))
                 word_button(mut v, "all", field + 104.0, 48.0, 88.0, 28.0, "All", p, false, .Do(.ReplaceAll))
             }

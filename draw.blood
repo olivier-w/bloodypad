@@ -33,6 +33,8 @@ fn shortcuts(mut v: ui.View<Msg>, s: App) {
     v.key(.Char { ch: 'l' }, both, .Do(.Theme))
     v.key(.Char { ch: 'e' }, both, .Do(.Reveal))
     v.key(.Char { ch: 'z' }, ui.Mods { opt: true }, .Do(.Wrap))
+    // On the field itself, Alt with a letter is never heard.
+    if s.find.open { v.key(.Char { ch: 'c' }, ui.Mods { opt: true }, .Do(.MatchCase)) }
     // 9 is the last tab, however many there are.
     for k in 0..std.num.min(s.docs.len(), 8u64) { v.key(.Char { ch: '1' + k.to_u32() }, ctrl, .Tab(s.docs[k].id)) }
     v.key(.Char { ch: '9' }, ctrl, .Tab(s.docs[s.docs.len() - 1].id))
