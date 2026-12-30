@@ -58,7 +58,8 @@ pub fn App.receive(mut s: App, move got: Found) {
                 return
             }
             let .Some(i) = s.tab_of(id) else { return }
-            let again = s.docs[i].rev > 1
+            let again = !s.docs[i].loading
+            if again && s.docs[i].dirty() { s.say_so("${s.docs[i].name} changed on disk too. Saving replaces that version."); return }
             s.docs[i].fill(encoding, lossy, move text)
             s.docs[i].stamp = stamp
             if trouble.is_empty() { s.remember(path) } else { s.docs[i].trouble = move trouble }

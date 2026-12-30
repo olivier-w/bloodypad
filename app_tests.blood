@@ -91,3 +91,15 @@ test "staying after all keeps every page unsaved" {
         assert s.sheet == .None && s.asks.len() == 2
     }
 }
+
+test "reading a file again never replaces typing" {
+    provide { ui.WindowHost } {
+        let s = with_text("one")
+        told(mut s, .Type("x"))
+        s.receive(.File(Got { path: "a.txt", id: 1, text: Text.of(std.bytes.of_str("new")) }))
+        assert std.text.from_utf8_lossy(s.docs[0].text.whole()) == "xone" && !s.note.is_empty()
+        told(mut s, .Do(.Undo))
+        s.receive(.File(Got { path: "a.txt", id: 1, text: Text.of(std.bytes.of_str("new")) }))
+        assert std.text.from_utf8_lossy(s.docs[0].text.whole()) == "new" && !s.docs[0].dirty()
+    }
+}
