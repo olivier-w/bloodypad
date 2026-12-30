@@ -17,10 +17,10 @@ pub fn draw(s: App, mut v: ui.View<Msg>) {
         // The window has no frame of its own.
         if !s.maximized { place(mut v, "edge", 0.0, 0.0, s.w, s.h) { mut v => let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, s.w, s.h), fill: ui.Color.clear(), radius: 0.0, border_w: 1.0, border_color: p.edge }) } }
     }
-    shortcuts(mut v)
+    shortcuts(mut v, s)
 }
 
-fn shortcuts(mut v: ui.View<Msg>) {
+fn shortcuts(mut v: ui.View<Msg>, s: App) {
     let ctrl = ui.Mods { cmd: true }
     let both = ui.Mods { cmd: true, shift: true }
     let keys: Vec<(u32, Action)> = [('n', .New), ('t', .New), ('o', .Open), ('s', .Save), ('w', .Close), ('p', .Quick), ('k', .Quick), ('g', .GoLine), ('f', .Find), ('h', .Replace), ('b', .Bold), ('i', .Italic), ('e', .Dress), ('=', .ZoomIn), ('+', .ZoomIn), ('-', .ZoomOut), ('0', .ZoomReset)]
@@ -32,6 +32,9 @@ fn shortcuts(mut v: ui.View<Msg>) {
     v.key(.Char { ch: 'l' }, both, .Do(.Theme))
     v.key(.Char { ch: 'e' }, both, .Do(.Reveal))
     v.key(.Char { ch: 'z' }, ui.Mods { opt: true }, .Do(.Wrap))
+    // 9 is the last tab, however many there are.
+    for k in 0..std.num.min(s.docs.len(), 8u64) { v.key(.Char { ch: '1' + k.to_u32() }, ctrl, .Tab(s.docs[k].id)) }
+    v.key(.Char { ch: '9' }, ctrl, .Tab(s.docs[s.docs.len() - 1].id))
     v.key(.Tab, ctrl, .Do(.NextTab))
     v.key(.Tab, both, .Do(.PrevTab))
     v.key(.F { n: 4 }, ctrl, .Do(.Close))
