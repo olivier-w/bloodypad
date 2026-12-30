@@ -1,0 +1,161 @@
+/// The quick switcher: open tabs, recent files and the files next to this one, a few letters away,
+/// with the picked one already showing on the page behind.
+namespace bloodypad
+
+const MOST_ITEMS: u64 = 9
+const ITEM_H: f32 = 44.0
+
+pub fn quick_id() -> ui.Id { ui.key("root").child("quick").child("card").child("at").child("text").child("at").child("field") }
+
+fn shown_items(n: u64) -> f32 { std.num.min(n, MOST_ITEMS).to_f32() }
+
+fn App.open_quick(mut s: App, text: str) {
+    let d = s.docs[s.tab]
+    s.quick.back = Back { caret: d.caret, top: d.top, off: d.off }
+    let folder = if d.path.is_empty() { if s.recents.is_empty() { "" } else { folder_of(s.recents[0]) } } else { folder_of(d.path) }
+    if !folder.is_empty() {
+        if folder != s.quick.folder { s.quick.names = [] }
+        s.quick.folder = folder.clone()
+        s.asks.push(.List(move folder))
+    }
+    s.quick.text = text.clone()
+    s.quick.open = true
+    s.quick.pick = 0
+    s.quick.first = 0
+    s.quick.peek = .None
+    s.sift()
+    s.quick.tall = Spring.at(shown_items(s.quick.items.len()))
+    s.quick.bar = Spring {}
+}
+
+fn App.shut_quick(mut s: App, mut m: Meter) needs { ui.WindowHost } {
+    if !s.quick.open { return }
+    s.quick.open = false
+    s.quick.peek = .None
+    s.refresh(mut m)
+}
+
+/// Puts the caret back where it was before going to a line was tried out.
+fn App.undo_peek(mut s: App) {
+    if !s.quick.text.starts_with(":") { return }
+    let back = s.quick.back
+    s.docs[s.tab].go(back.caret, false)
+    s.docs[s.tab].top = back.top
+    s.docs[s.tab].off = back.off
+}
+
+/// How well `name` fits the letters of `want`, which must appear in order; none when they do not.
+pub fn fit_of(name: str, want: str) -> Option<i64> {
+    let score: i64 = 0
+    let j: u64 = 0
+    let run: i64 = 0
+    for i in 0..name.len() {
+        if j == want.len() { break }
+        let hit = std.text.ascii_lower(name.byte(i)) == std.text.ascii_lower(want.byte(j))
+        if !hit { run = 0; continue }
+        let start = i == 0 || !std.text.is_ascii_alnum(name.byte(i - 1)) || (std.text.is_ascii_upper(name.byte(i)) && !std.text.is_ascii_upper(name.byte(i - 1)))
+        run += 1
+        score += 10 + run * 6 + (if start { 14i64 } else { 0 }) - (if i == j { 0i64 } else { 1 })
+        j += 1
+    }
+    if j < want.len() { return .None }
+    .Some(score - (name.len() / 8).to_i64())
+}
+
+/// Fills the list with whatever fits what was typed.
+fn App.sift(mut s: App) {
+    let want = s.quick.text.trim()
+    let items: Vec<Item> = []
+    if want.starts_with(":") {
+        let n = want[1..].trim().parse_u64() ?? 0
+        let last = s.docs[s.tab].text.lines()
+        items.push(Item { path: "", name: if n == 0 { "Go to line" } else { "Go to line ${std.num.min(n, last)}" }, place: "1 to $last", source: .Line(std.num.min(n, last)) })
+        s.quick.items = move items
+        return
+    }
+    let seen: Vec<str> = []
+    // The open tabs, the current one last: it is the one place nobody needs to go.
+    for k in 1..s.docs.len() + 1 {
+        let d = s.docs[(s.tab + k) % s.docs.len()]
+        if d.blank() || (k == s.docs.len() && want.is_empty()) { if !d.path.is_empty() { seen.push(std.text.ascii_lower_str(d.path)) }; continue }
+        s.consider(mut items, want, d.path, d.name, "Open", .Tab(d.id), 8)
+        if !d.path.is_empty() { seen.push(std.text.ascii_lower_str(d.path)) }
+    }
+    for k in 0..s.recents.len() {
+        let low = std.text.ascii_lower_str(s.recents[k])
+        if seen.contains(low) { continue }
+        s.consider(mut items, want, s.recents[k], last_part(s.recents[k]), folder_of(s.recents[k]), .Recent, 6)
+        seen.push(move low)
+    }
+    for k in 0..s.quick.names.len() {
+        let path = if s.quick.folder.ends_with("\\") { "${s.quick.folder}${s.quick.names[k]}" } else { "${s.quick.folder}\\${s.quick.names[k]}" }
+        if seen.contains(std.text.ascii_lower_str(path)) { continue }
+        s.consider(mut items, want, path, s.quick.names[k], s.quick.folder, .Folder, 0)
+    }
+    if !want.is_empty() { items.sort_by { a, b => if b.score < a.score { std.Ordering.Less } else if b.score > a.score { std.Ordering.Greater } else { std.Ordering.Equal } } }
+    if want.len() > 2 && (want.byte(1) == ':' || want.starts_with("\\\\")) {
+        items.push(Item { path: want.replace("/", "\\"), name: last_part(want), place: "Open this path", source: .Typed })
+    }
+    items.truncate(200)
+    items.push(Item { path: "", name: "Browse for a file…", place: "Ctrl+O", source: .Browse })
+    s.quick.items = move items
+}
+
+fn App.consider(s: App, mut items: Vec<Item>, want: str, path: str, name: str, place: str, source: Source, bonus: i64) {
+    let score = bonus
+    if !want.is_empty() {
+        if fit_of(name, want) is .Some(n) { score += n + 20 } else if fit_of(path, want) is .Some(n) { score += n / 3 } else { return }
+    }
+    items.push(Item { path: path.clone(), name: name.clone(), place: place.clone(), source, score })
+}
+
+/// Shows the pick on the page behind.
+fn App.look_behind(mut s: App, mut m: Meter) needs { ui.WindowHost } {
+    if s.quick.pick >= s.quick.items.len() { return }
+    s.stale = true
+    s.glide = 0.0
+    match s.quick.items[s.quick.pick].source {
+        .Line(n) => if n > 0 {
+            s.go_line(n)
+            s.show_caret(mut m)
+        }
+        .Recent | .Folder => if !s.peeking() { s.asks.push(.Peek(s.quick.items[s.quick.pick].path.clone())) }
+        _ => {}
+    }
+}
+
+/// Puts the caret on the line numbered `n`.
+pub fn App.go_line(mut s: App, n: u64) {
+    let i = s.tab
+    let line = std.num.min(n, s.docs[i].text.lines()) - 1
+    if s.docs[i].text.pieces > 0 { while line + 1 < s.docs[i].text.lines() && s.docs[i].number(line) < n { line += 1 } }
+    let at = s.docs[i].text.start(line)
+    s.docs[i].go(at, false)
+}
+
+/// Opens the pick.
+fn App.choose(mut s: App, mut m: Meter) needs { ui.WindowHost } {
+    if s.quick.pick >= s.quick.items.len() { return }
+    let path = s.quick.items[s.quick.pick].path.clone()
+    let source = s.quick.items[s.quick.pick].source
+    let ready = s.peeking()
+    let peek = std.mem.take(mut s.quick.peek)
+    s.quick.open = false
+    match source {
+        .Tab(id) => if s.tab_of(id) is .Some(k) { s.show(k); s.arrive.land() }
+        .Browse => s.asks.push(.Pick)
+        .Line(n) => if n > 0 { s.go_line(n); s.show_caret(mut m) }
+        .Recent | .Folder | .Typed => {
+            if ready && peek is .Some(d) && d.trouble.is_empty() {
+                // It is already on the page: keep it exactly as it is.
+                let doc = move d
+                let k = s.tab
+                if s.docs[k].blank() { s.docs[k] = move doc } else { s.docs.push(move doc); k = s.docs.len() - 1 }
+                s.show(k)
+                s.arrive.land()
+                s.remember(path)
+            } else { s.open(path) }
+        }
+    }
+    s.stale = true
+}
