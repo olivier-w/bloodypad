@@ -152,3 +152,11 @@ test "finding the next one after the bar is closed" {
         assert s.docs[0].to() == 0
     }
 }
+
+test "the next match of nothing asks what to find" {
+    provide { ui.WindowHost } {
+        let s = with_text("cat")
+        told(mut s, .Do(.FindNext))
+        assert s.find.open
+    }
+}
