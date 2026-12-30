@@ -344,3 +344,14 @@ test "the list has two ends" {
         assert s.quick.pick == 0
     }
 }
+
+test "erasing a line number goes back" {
+    provide { ui.WindowHost } {
+        let s = with_text("a\nb\nc\nd")
+        told(mut s, .Do(.GoLine))
+        told(mut s, .QuickText(":3"))
+        assert s.docs[0].caret == 4
+        told(mut s, .QuickText("b"))
+        assert s.docs[0].caret == 0
+    }
+}

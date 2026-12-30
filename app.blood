@@ -684,7 +684,7 @@ pub fn act(mut s: App, mut m: Meter, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
             if s.find.places.is_empty() { s.docs[i].go(from, false); s.stale = true } else { s.select_match(mut m, k) }
         }
         .WithText(text) => { s.find.with = move text }
-        .QuickText(text) => { s.quick.text = move text; s.quick.pick = 0; s.quick.first = 0; s.sift(); s.look_behind(mut m) }
+        .QuickText(text) => { if !text.starts_with(":") { s.undo_peek() }; s.quick.text = move text; s.quick.pick = 0; s.quick.first = 0; s.sift(); s.look_behind(mut m) }
         .QuickMove(by) => {
             let n = s.quick.items.len()
             if n > 0 {
