@@ -34,7 +34,8 @@ fn find_bar(mut v: ui.View<Msg>, s: App, p: Palette) {
             v.on_key(.Enter, ui.Mods { shift: true }, .Do(.FindPrev))
             let n = s.find.places.len()
             let at = s.match_at()
-            let count = if s.find.text.is_empty() { "" } else if n == 0 { "None" } else if at > 0 { "$at of ${grouped(n)}" } else { grouped(n) }
+            let all = if n == MOST_MATCHES { "${grouped(n)}+" } else { grouped(n) }
+            let count = if s.find.text.is_empty() { "" } else if n == 0 { "None" } else if at > 0 { "$at of $all" } else { all.clone() }
             place(mut v, "count", field + 10.0, 7.0, 66.0, 32.0) { mut v => say(mut v, count, 0.0, 0.0, 66.0, 32.0, 11.5, LABEL, if n == 0 { p.red } else { p.soft }, .Center) }
             icon_button(mut v, "up", w - 97.0, 9.0, 28.0, 28.0, p, .Do(.FindPrev), "Previous match") { mut v => glyph(mut v, "icon", .Up, 14.0, p.soft, 1.5) }
             icon_button(mut v, "down", w - 67.0, 9.0, 28.0, 28.0, p, .Do(.FindNext), "Next match") { mut v => glyph(mut v, "icon", .Down, 14.0, p.soft, 1.5) }

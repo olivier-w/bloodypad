@@ -266,6 +266,9 @@ fn App.follow_caret(mut s: App) {
     s.caret_at = spot
 }
 
+/// The most matches that are counted and marked.
+const MOST_MATCHES: u64 = 100_000
+
 /// Finds every match again when the text or the words looked for have changed.
 fn App.look_for(mut s: App) { if s.find.open { s.search() } }
 
@@ -274,7 +277,7 @@ fn App.search(mut s: App) {
     let about = About { id: d.id, rev: d.rev }
     if s.find.about == about { return }
     s.find.about = about
-    s.find.places = d.find_all(s.find.text, s.find.exact, 100_000)
+    s.find.places = d.find_all(s.find.text, s.find.exact, MOST_MATCHES)
 }
 
 pub fn App.say_so(mut s: App, note: str) {
