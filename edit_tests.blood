@@ -173,3 +173,12 @@ test "marks sit close to the words" {
     none.wrap_in("*")
     assert look(none) == "a^  |b"
 }
+
+test "selected marks come off" {
+    let d = doc("a ^**bold**| c", "a.md")
+    d.wrap_in("**")
+    assert look(d) == "a ^bold| c"
+    let two = doc("^**a** and **b**|", "a.md")
+    two.wrap_in("*")
+    assert look(two) == "*^**a** and **b**|*"
+}
