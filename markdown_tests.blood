@@ -70,3 +70,8 @@ test "odd input never traps" {
         let _ = address_at(line, 4)
     }
 }
+
+test "a row may end with a backslash" {
+    assert cells_of("a|b\\") == [(0, 1), (2, 4)]
+    assert cells_of("a\\|b|c") == [(0, 4), (5, 6)]
+}

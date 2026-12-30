@@ -271,7 +271,7 @@ pub fn cells_of(line: [u8]) -> Vec<(u64, u64)> {
     if from < end && line[from] == '|' { from += 1 }
     let i = from
     while i <= end {
-        if i < end && line[i] == '\\' { i += 2; continue }
+        if i + 1 < end && line[i] == '\\' { i += 2; continue }
         if i == end || line[i] == '|' {
             if i == end && from == end { break }
             let a = from
