@@ -285,3 +285,17 @@ test "makefiles want tabs" {
     g.indent(false)
     assert look(g) == "\t|"
 }
+
+test "backspace takes a step of indentation" {
+    let d = doc("if x:\n         |y", "a.py")
+    d.erase(false, false)
+    assert look(d) == "if x:\n        |y"
+    d.erase(false, false)
+    assert look(d) == "if x:\n    |y"
+    let t = doc("    |y", "a.txt")
+    t.erase(false, false)
+    assert look(t) == "   |y"
+    let w = doc("a   |y", "a.py")
+    w.erase(false, false)
+    assert look(w) == "a  |y"
+}

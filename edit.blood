@@ -150,7 +150,7 @@ pub fn Doc.erase(mut d: Doc, forward: bool, word: bool, now_ns: u64 = 0) {
     if from == to {
         if forward { to = if word { d.next_word(to) } else { d.beside(to, true) } }
         else if !word && d.unindent_mark() { return }
-        else { from = if word { d.prev_word(from) } else { d.beside(from, false) } }
+        else { from = if word { d.prev_word(from) } else { d.back_from(from) } }
     }
     if single && d.erase_more(from, to, now_ns) { return }
     d.change(from, to, [], false)
@@ -177,6 +177,17 @@ fn Doc.erase_more(mut d: Doc, from: u64, to: u64, now_ns: u64) -> bool {
     d.go(from, false)
     d.erased_ns = now_ns
     true
+}
+
+/// Where one backspace goes from `at`: over one character, or over one step of indentation in code.
+fn Doc.back_from(d: Doc, at: u64) -> u64 {
+    let start = d.text.start(d.text.line_at(at))
+    let unit = d.unit()
+    let spaces = d.kind == .Code && !d.dressed && at > start && unit != "\t"
+    let i = start
+    while spaces && i < at { if d.text.byte(i) != ' ' { spaces = false }; i += 1 }
+    if !spaces { return d.beside(at, false) }
+    at - (at - start - 1) % unit.len() - 1
 }
 
 /// Backspace right after an empty list mark takes the whole mark away.
