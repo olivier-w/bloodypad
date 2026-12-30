@@ -532,3 +532,14 @@ test "Ctrl+Alt types letters" {
     assert typed_key(.Char { ch: 'a' }, ui.Mods { cmd: true, opt: true }) is .None
     assert typed_key(.Char { ch: 'a' }, ui.Mods { cmd: true }) is .Some(_)
 }
+
+test "ticking with the keyboard" {
+    provide { ui.WindowHost } {
+        let s = with_text("- [ ] one")
+        s.docs[0].go(7, false)
+        told(mut s, .Do(.Tick))
+        assert std.text.from_utf8_lossy(s.docs[0].text.whole()) == "- [x] one" && s.docs[0].caret == 7
+        told(mut s, .Do(.Tick))
+        assert std.text.from_utf8_lossy(s.docs[0].text.whole()) == "- [ ] one"
+    }
+}

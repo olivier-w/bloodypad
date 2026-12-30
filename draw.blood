@@ -67,7 +67,7 @@ fn typed_key(key: ui.KeyIn, mods: ui.Mods) -> Option<Msg> {
     }
     if way is .Some(w) { return .Some(.Go { way: w, extend }) }
     match key {
-        .Enter => .Some(.Enter)
+        .Enter => .Some(if ctrl { .Do(.Tick) } else { .Enter })
         .Space => if ctrl { .None } else { .Some(.Type(" ")) }
         .Tab => if ctrl { .None } else { .Some(.Indent { out: extend }) }
         .Backspace => .Some(.Erase { forward: false, word: ctrl })
