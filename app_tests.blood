@@ -448,3 +448,8 @@ test "spaces between letters" {
     assert fit_of("my notes.md", "my no") is .Some(_)
     assert fit_of("notes.md", "no x") is .None
 }
+
+test "what is not for reading" {
+    assert unreadable("Photo.JPG") && unreadable("a.b.zip")
+    assert !unreadable("notes.md") && !unreadable("Makefile") && !unreadable("png") && !unreadable(".env")
+}
