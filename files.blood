@@ -1,0 +1,149 @@
+/// Reading files and folders on another thread, writing them back, and what Bloodypad remembers.
+namespace bloodypad
+
+const MOST_BYTES: u64 = 2_000_000_000
+
+pub enum Job {
+    Read { path: str, id: u64 }
+    Peek(str)
+    List(str)
+}
+
+pub struct Got {
+    pub path: str
+    /// The document that waits for this, or 0 for a look at a file nobody has opened yet.
+    pub id: u64
+    pub text: Text
+    pub encoding: Encoding = .Utf8
+    pub lossy: bool = false
+    pub stamp: i64 = 0
+    pub trouble: str = ""
+}
+
+pub enum Found {
+    File(Got)
+    Names { folder: str, names: Vec<str> }
+}
+
+fn failed(path: str, id: u64, why: str) -> Got { Got { path: path.clone(), id, text: Text {}, trouble: why.clone() } }
+
+pub fn read_file(path: str, id: u64) -> Got needs { std.sys.Fs } {
+    // Follow a link to the file it names.
+    let real = std.sys.Fs.resolve(path) catch { std.sys.IoError { .. } => path.clone() }
+    let st = std.sys.Fs.stat(real) catch { e => { return failed(path, id, why_not(e)) } }
+    if st.kind == .Dir { return failed(path, id, "It is a folder.") }
+    if st.len > MOST_BYTES { return failed(path, id, "It is larger than 2 GB.") }
+    let raw = std.sys.Fs.read(real) catch { e => { return failed(path, id, why_not(e)) } }
+    let Decoded { bytes, encoding, lossy } = decode(move raw)
+    Got { path: path.clone(), id, text: Text.of(move bytes), encoding, lossy, stamp: st.modified.ns }
+}
+
+fn why_not(e: std.sys.IoError) -> str {
+    match e.kind {
+        .NotFound => "It isn't there any more."
+        .Denied => "Windows doesn't allow reading it."
+        _ => "Windows says: $e"
+    }
+}
+
+pub fn list_names(folder: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    let all = std.sys.Fs.list(folder) catch { std.sys.IoError { .. } => { return out } }
+    for e in all { if e.kind == .File && out.len() < 3000 { out.push(e.name.clone()) } }
+    out
+}
+
+/// Does one job after another until the channel closes.
+fn work(jobs: std.sync.Channel<Job>, found: std.sync.Channel<Found>) needs { std.sys.Fs } {
+    loop {
+        let job = jobs.recv() catch { std.sync.ChannelClosed { .. } => return }
+        let got: Found = match job {
+            .Read { path, id } => .File(read_file(path, id))
+            .Peek(path) => .File(read_file(path, 0))
+            .List(folder) => { let names = list_names(folder); .Names { folder: move folder, names: move names } }
+        }
+        let _ = found.send(move got)
+    }
+}
+
+/// When the file was last written; 0 when it is gone.
+pub fn stamp_of(path: str) -> i64 needs { std.sys.Fs } {
+    let real = std.sys.Fs.resolve(path) catch { std.sys.IoError { .. } => path.clone() }
+    let st = std.sys.Fs.stat(real) catch { std.sys.IoError { .. } => return 0 }
+    st.modified.ns
+}
+
+/// Writes `d` to `path`. The file is replaced in one step, so a crash can't leave half of it.
+pub fn write_doc(mut d: Doc, path: str) -> str needs { std.sys.Fs } {
+    let out = encode(d.text.whole(), d.encoding)
+    let note = "Saved"
+    if out is .None {
+        d.encoding = .Utf8
+        note = "Saved as UTF-8, to keep every character"
+        out = encode(d.text.whole(), .Utf8)
+    }
+    let real = std.sys.Fs.resolve(path) catch { std.sys.IoError { .. } => path.clone() }
+    std.sys.Fs.write_atomic(real, (out ?? []).view_of()) catch { e => { return "Not saved. ${why_not_written(e)}" } }
+    d.saved = d.version
+    d.lossy = false
+    d.stamp = stamp_of(path)
+    note
+}
+
+fn why_not_written(e: std.sys.IoError) -> str {
+    match e.kind {
+        .Denied => "Windows doesn't allow writing there"
+        .NotFound => "That folder isn't there"
+        _ => "$e"
+    }
+}
+
+// What is remembered between runs
+
+fn memory_path() -> str needs { std.sys.Env } {
+    let own = std.os.env("BLOODYPAD_STATE") ?? ""
+    if !own.is_empty() { return own }
+    let base = std.os.env("LOCALAPPDATA") ?? ""
+    if base.is_empty() { "" } else { "$base\\Bloodypad\\state.txt" }
+}
+
+pub fn App.recall(mut s: App, text: str) {
+    let at: u64 = 0
+    while at < text.len() {
+        let end = std.bytes.find_byte(text, at, text.len(), '\n')
+        let line = text[at..end].trim()
+        at = end + 1
+        let eq = std.bytes.find_byte(line, 0, line.len(), '=')
+        if eq == line.len() { continue }
+        let value = line[eq + 1..].clone()
+        match line[0..eq] {
+            "theme" => { s.theme = if value == "dark" { .Some(true) } else if value == "light" { .Some(false) } else { .None } }
+            "zoom" => { s.page.zoom = std.f32.clamp((value.parse_u64() ?? 100).to_f32() / 100.0, 0.6, 3.0) }
+            "wrap" => { s.page.wrap = value != "0" }
+            "recent" => if s.recents.len() < 40 && !value.is_empty() { s.recents.push(move value) }
+            _ => {}
+        }
+    }
+}
+
+pub fn App.memory(s: App) -> str {
+    let out = "theme=${match s.theme { .None => "system", .Some(dark) => if dark { "dark" } else { "light" } }}\n"
+    out.push("zoom=${(s.page.zoom * 100.0 + 0.5).to_u64()}\nwrap=${if s.page.wrap { "1" } else { "0" }}\n")
+    for r in s.recents { out.push("recent=$r\n") }
+    out
+}
+
+fn App.load_memory(mut s: App) needs { std.sys.Fs, std.sys.Env } {
+    let path = memory_path()
+    if path.is_empty() { return }
+    let raw = std.sys.Fs.read(path) catch { std.sys.IoError { .. } => return }
+    s.recall(std.text.from_utf8_lossy(raw.view_of()))
+}
+
+fn App.keep_memory(s: App) needs { std.sys.Fs, std.sys.Env } {
+    let path = memory_path()
+    if path.is_empty() { return }
+    std.sys.Fs.make_dir_all(folder_of(path)) catch { std.sys.IoError { .. } => return }
+    // Losing this costs nobody any work, so a failure is not worth a word.
+    std.sys.Fs.write_atomic(path, s.memory()) catch { std.sys.IoError { .. } => return }
+}

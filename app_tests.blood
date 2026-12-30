@@ -1,0 +1,56 @@
+namespace bloodypad
+
+fn told(mut s: App, move msg: Msg) needs { ui.WindowHost } {
+    let m = Meter { host: 0 }
+    let _ = act(mut s, mut m, move msg, ui.Cmds.new<Msg>())
+}
+
+fn with_text(text: str) -> App {
+    let s = fresh_app()
+    s.docs[0].fill(.Utf8, false, Text.of(std.bytes.of_str(text)))
+    s
+}
+
+test "what is remembered reads back the same" {
+    let s = fresh_app()
+    s.recall("theme=dark\nzoom=130\nwrap=0\nrecent=C:\\a b\\one=1.md\nrecent=C:\\two.txt\nnonsense\nzoom=\n")
+    assert s.theme == .Some(true) && !s.page.wrap && s.recents.len() == 2
+    assert s.recents[0] == "C:\\a b\\one=1.md"
+    let again = fresh_app()
+    again.recall(s.memory())
+    assert again.memory() == s.memory()
+}
+
+test "copying with nothing selected takes the line" {
+    provide { ui.WindowHost } {
+        let s = with_text("one\ntwo\n")
+        told(mut s, .Do(.Cut))
+        assert s.asks.len() == 1
+        assert match s.asks[0] { .Clip(t) => t == "one\n", _ => false }
+        assert std.text.from_utf8_lossy(s.docs[0].text.whole()) == "two\n"
+        told(mut s, .Do(.Undo))
+        assert std.text.from_utf8_lossy(s.docs[0].text.whole()) == "one\ntwo\n" && !s.docs[0].dirty()
+    }
+}
+
+test "leaving asks about a page that is not saved" {
+    provide { ui.WindowHost } {
+        let s = with_text("one\n")
+        s.quit()
+        assert s.sheet == .None && s.asks.len() == 2
+        s.asks.clear()
+        told(mut s, .Type("x"))
+        s.quit()
+        assert s.sheet == .Quit && s.asks.is_empty()
+        told(mut s, .Do(.Dismiss))
+        assert s.sheet == .None && s.docs[0].dirty()
+    }
+}
+
+test "a file that goes away or cannot be read says why" {
+    provide { std.sys.Host } {
+        let got = read_file("C:\\there is no such file.txt", 7)
+        assert got.id == 7 && !got.trouble.is_empty()
+        assert !read_file("C:\\Windows", 1).trouble.is_empty()
+    }
+}
