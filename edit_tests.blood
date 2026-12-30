@@ -151,3 +151,13 @@ test "file kinds" {
     assert kind_of("Makefile").0 == .Plain
     assert last_part("C:\\a\\b.txt") == "b.txt" && folder_of("C:\\a\\b.txt") == "C:\\a" && folder_of("C:\\b.txt") == "C:\\"
 }
+
+test "italic goes on and off within bold" {
+    let d = doc("a **^bold|** c", "a.md")
+    d.wrap_in("*")
+    assert look(d) == "a ***^bold|*** c"
+    d.wrap_in("*")
+    assert look(d) == "a **^bold|** c"
+    d.wrap_in("**")
+    assert look(d) == "a ^bold| c"
+}

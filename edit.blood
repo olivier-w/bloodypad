@@ -245,6 +245,13 @@ pub fn Doc.indent(mut d: Doc, out: bool) {
     d.anchor = anchor
 }
 
+/// How many stars stand on both sides of the text between `from` and `to`.
+fn Doc.stars(d: Doc, from: u64, to: u64) -> u64 {
+    let n: u64 = 0
+    while n < from && to + n < d.text.len() && d.text.byte(from - n - 1) == '*' && d.text.byte(to + n) == '*' { n += 1 }
+    n
+}
+
 /// Ctrl+B and friends: puts `mark` on both sides of the selection, or takes it off again.
 pub fn Doc.wrap_in(mut d: Doc, mark: str) {
     let from = d.from()
@@ -255,6 +262,8 @@ pub fn Doc.wrap_in(mut d: Doc, mark: str) {
     }
     let n = mark.len()
     let around = from >= n && to + n <= d.text.len() && std.bytes.eq(d.text.take(from - n, from).view_of(), mark) && std.bytes.eq(d.text.take(to, to + n).view_of(), mark)
+    // One star of the two that make a word bold is not italic.
+    if around && mark == "*" && d.stars(from, to) % 2 == 0 { around = false }
     if around {
         d.change(to, to + n, [], false)
         d.change(from - n, from, [], true)
