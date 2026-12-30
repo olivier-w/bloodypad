@@ -120,6 +120,16 @@ fn App.save(mut s: App, mut m: Meter, id: u64, again: bool, shut: bool) needs { 
         let .Some(to) = picked else { return }
         path = move to
     }
+    // Coming back to the window looks for this too, but a file can change while the window is in use.
+    if s.docs[i].path == path && s.docs[i].stamp != 0 {
+        let now = stamp_of(path)
+        if now != 0 && now != s.docs[i].stamp {
+            s.docs[i].stamp = now
+            s.stay()
+            s.say_so("${s.docs[i].name} changed on disk. Save again to replace that version.")
+            return
+        }
+    }
     let note = write_doc(mut s.docs[i], path)
     if s.docs[i].dirty() { s.stay(); s.say_so(note); return }
     if s.docs[i].path != path {
