@@ -21,6 +21,7 @@ static HWND inbox;
 static uint32_t events;
 static RECT client_rects[MAX_RECTS]; // the parts of the title strip that take clicks
 static int client_count;
+static int held; // there is unsaved work
 
 // Paths waiting for the app, as UTF-8 with a newline after each.
 static char *waiting;
@@ -79,6 +80,10 @@ static LRESULT CALLBACK frame(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PT
             // The app asks about unsaved work first.
             events |= EV_CLOSE;
             return 0;
+        case WM_QUERYENDSESSION:
+            // Without this, Windows shows the reason given in pad_hold but closes the app anyway.
+            if (held) return FALSE;
+            break;
         case WM_SETTINGCHANGE:
             events |= EV_SETTINGS;
             break;
@@ -299,7 +304,6 @@ int32_t pad_motion(void) {
 
 // While `why` is not empty, Windows says so instead of shutting down over unsaved work.
 void pad_hold(const uint8_t *why, uint64_t n) {
-    static int held;
     WCHAR text[200];
     if (!window || held == (n > 0)) return;
     held = n > 0;
