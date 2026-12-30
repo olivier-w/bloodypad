@@ -37,6 +37,8 @@ fn shortcuts(mut v: ui.View<Msg>, s: App) {
     v.key(.Char { ch: '9' }, ctrl, .Tab(s.docs[s.docs.len() - 1].id))
     v.key(.Tab, ctrl, .Do(.NextTab))
     v.key(.Tab, both, .Do(.PrevTab))
+    v.key(.PageDown, ctrl, .Do(.NextTab))
+    v.key(.PageUp, ctrl, .Do(.PrevTab))
     v.key(.F { n: 4 }, ctrl, .Do(.Close))
     v.key(.F { n: 3 }, ui.Mods {}, .Do(.FindNext))
     v.key(.F { n: 3 }, ui.Mods { shift: true }, .Do(.FindPrev))
