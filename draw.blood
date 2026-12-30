@@ -365,6 +365,14 @@ pub fn App.controls(s: App) -> Vec<f32> {
     [4.0, 4.0, 34.0, 36.0, 44.0, 5.0, end - 44.0 + 38.0, 35.0]
 }
 
+/// What a tab says: the name, and the folder as well when another tab has the same name.
+pub fn App.label(s: App, k: u64) -> str {
+    let d = s.docs[k]
+    let twin = false
+    for i in 0..s.docs.len() { if i != k && std.text.eq_ignore_ascii_case(s.docs[i].name, d.name) { twin = true } }
+    if twin && !d.path.is_empty() { "${d.name} · ${last_part(folder_of(d.path))}" } else { d.name.clone() }
+}
+
 fn tab(mut v: ui.View<Msg>, s: App, p: Palette, i: u64) {
     let m = s.marks[i]
     let .Some(k) = s.tab_of(m.id) else { return }
@@ -383,7 +391,7 @@ fn tab(mut v: ui.View<Msg>, s: App, p: Palette, i: u64) {
                 block(mut v, 2.0, STRIP - 6.0, w - 4.0, 6.0, p.page)
             } else if over { block(mut v, 3.0, 2.0, w - 6.0, STRIP - 11.0, p.hover, 7.0) }
             let room = w - 14.0 - (if w > 70.0 { 30.0 } else { 8.0 })
-            say(mut v, d.name, 14.0, 0.0, room, STRIP - 7.0, 13.0, if on { LABEL_BOLD } else { LABEL }, if on { p.ink } else { p.soft })
+            say(mut v, s.label(k), 14.0, 0.0, room, STRIP - 7.0, 13.0, if on { LABEL_BOLD } else { LABEL }, if on { p.ink } else { p.soft })
             if (on || over) && w > 70.0 && (over || drop < 0.02) {
                 place(mut v, "shut", w - 28.0, 6.0, 21.0, 21.0) { mut v =>
                     v.row("hit", ui.Box { w: .Fixed(21.0), h: .Fixed(21.0), align: .Center, justify: .Center, style: v.style(ui.Style { radius: 6.0, hover_bg: .Some(p.press) }) }) { mut v => glyph(mut v, "x", .Close, 11.0, p.soft, 1.3) }
@@ -416,7 +424,7 @@ fn tab(mut v: ui.View<Msg>, s: App, p: Palette, i: u64) {
                 _ => ui.Reply.Pass
             }
         }
-        v.describe(0, d.name)
+        v.describe(0, s.label(k))
     }
 }
 

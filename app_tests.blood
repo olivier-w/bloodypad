@@ -314,3 +314,11 @@ test "the title marks an unsaved page" {
         assert s.title() == "*Untitled - Bloodypad"
     }
 }
+
+test "tabs with the same name" {
+    let s = fresh_app()
+    s.open("C:\\one\\index.md")
+    s.open("C:\\two\\Index.md")
+    s.open("C:\\two\\other.md")
+    assert s.label(0) == "index.md · one" && s.label(1) == "Index.md · two" && s.label(2) == "other.md"
+}
