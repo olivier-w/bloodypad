@@ -77,7 +77,7 @@ fn typed_key(key: ui.KeyIn, mods: ui.Mods) -> Option<Msg> {
             // Ctrl+Alt is how some keyboards write letters like ą and ź.
             if !ctrl || mods.opt { return .None }
             if ch == 'z' { return .Some(.Do(if extend { .Redo } else { .Undo })) }
-            if extend { return match ch { 'k' => .Some(.Do(.DeleteLines)), 'x' => .Some(.Do(.Strike)), _ => .None } }
+            if extend { return match ch { 'v' => .Some(.Do(.Paste)), 'k' => .Some(.Do(.DeleteLines)), 'x' => .Some(.Do(.Strike)), _ => .None } }
             if ch == 'y' { return .Some(.Do(.Redo)) }
             if ch == 'x' { return .Some(.Do(.Cut)) }
             if ch == 'c' { return .Some(.Do(.Copy)) }

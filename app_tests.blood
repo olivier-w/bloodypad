@@ -553,3 +553,9 @@ test "striking through" {
         assert std.text.from_utf8_lossy(s.docs[0].text.whole()) == "one"
     }
 }
+
+test "both ways to paste" {
+    for shift in [false, true] {
+        assert match typed_key(.Char { ch: 'v' }, ui.Mods { cmd: true, shift }) { .Some(.Do(a)) => a == .Paste, _ => false }
+    }
+}
