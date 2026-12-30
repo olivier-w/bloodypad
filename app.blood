@@ -615,7 +615,7 @@ pub fn App.match_at(s: App) -> u64 {
 
 pub fn act(mut s: App, mut m: Meter, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> needs { ui.WindowHost } {
     let i = s.tab
-    let ready = !s.docs[i].loading && s.docs[i].trouble.is_empty()
+    let ready = !s.docs[i].loading && s.docs[i].trouble.is_empty() && s.sheet == .None
     match msg {
         // Letters typed so fast after Ctrl+P that the field didn't have the keyboard yet.
         .Type(text) => if s.quick.open { s.quick.text.push(text); s.quick.pick = 0; s.quick.first = 0; s.sift(); s.look_behind(mut m) } else if ready { s.docs[i].insert(text, s.now_ns); s.edited(mut m) }

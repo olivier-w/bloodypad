@@ -205,3 +205,15 @@ test "changing tabs closes the list" {
         assert !s.quick.open && s.tab == 0
     }
 }
+
+test "typing under a question does nothing" {
+    provide { ui.WindowHost } {
+        let s = with_text("one")
+        told(mut s, .Type("x"))
+        told(mut s, .Do(.Close))
+        told(mut s, .Type("y"))
+        told(mut s, .Enter)
+        told(mut s, .Erase { forward: true, word: false })
+        assert std.text.from_utf8_lossy(s.docs[0].text.whole()) == "xone" && s.sheet == .Close(1)
+    }
+}
