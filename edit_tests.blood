@@ -420,3 +420,7 @@ test "pasting an address over words" {
 test "files of text" {
     assert kind_of("guide.rst") == (.Plain, "") && kind_of("a.ADOC").0 == .Plain
 }
+
+test "files of JSON" {
+    assert kind_of("log.jsonl") == (.Code, "json") && kind_of("a.ipynb") == (.Code, "json")
+}
