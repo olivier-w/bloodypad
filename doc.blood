@@ -82,7 +82,7 @@ pub fn kind_of(name: str) -> (Kind, str) {
     let base = std.text.ascii_lower_str(name)
     let ext = extension(base)
     match ext {
-        "md" | "markdown" | "mdown" | "mkd" | "mdx" => (.Prose, "")
+        "md" | "markdown" | "mdown" | "mkd" | "mdx" | "mdc" | "qmd" | "rmd" => (.Prose, "")
         "txt" | "text" | "" | "rst" | "adoc" | "asciidoc" | "org" | "nfo" | "srt" | "vtt" => (.Plain, "")
         "rs" | "js" | "ts" | "jsx" | "tsx" | "mjs" | "cjs" | "mts" | "cts" | "py" | "sh" | "bash" | "zsh" | "json" | "cpp" | "cc" | "hpp" | "sql" | "yaml" | "yml" | "toml" | "swift" | "kt" | "kts" | "blood" | "diff" | "patch" => (.Code, ext)
         "pyw" => (.Code, "py")

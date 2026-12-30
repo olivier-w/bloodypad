@@ -428,3 +428,7 @@ test "files of JSON" {
 test "files of shell" {
     assert kind_of(".bashrc") == (.Code, "sh") && kind_of("run.fish") == (.Code, "sh")
 }
+
+test "files of Markdown" {
+    assert kind_of("paper.Rmd").0 == .Prose && kind_of("rules.mdc").0 == .Prose
+}
