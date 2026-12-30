@@ -83,7 +83,7 @@ pub fn kind_of(name: str) -> (Kind, str) {
     let ext = extension(base)
     match ext {
         "md" | "markdown" | "mdown" | "mkd" | "mdx" => (.Prose, "")
-        "txt" | "text" | "" => (.Plain, "")
+        "txt" | "text" | "" | "rst" | "adoc" | "asciidoc" | "org" | "nfo" | "srt" | "vtt" => (.Plain, "")
         "rs" | "js" | "ts" | "jsx" | "tsx" | "mjs" | "cjs" | "mts" | "cts" | "py" | "sh" | "bash" | "zsh" | "json" | "cpp" | "cc" | "hpp" | "sql" | "yaml" | "yml" | "toml" | "swift" | "kt" | "kts" | "blood" | "diff" | "patch" => (.Code, ext)
         "pyw" => (.Code, "py")
         "jsonc" | "json5" | "webmanifest" => (.Code, "json")

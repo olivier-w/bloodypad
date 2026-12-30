@@ -416,3 +416,7 @@ test "pasting an address over words" {
     w.paste("https://a.b/c and more")
     assert look(w) == "https://a.b/c and more|"
 }
+
+test "files of text" {
+    assert kind_of("guide.rst") == (.Plain, "") && kind_of("a.ADOC").0 == .Plain
+}
