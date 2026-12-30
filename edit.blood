@@ -71,11 +71,14 @@ pub fn Doc.take_back(mut d: Doc) {
 }
 
 pub fn Doc.do_again(mut d: Doc) {
+    let place: Option<u64> = .None
     loop {
         let .Some(step) = d.redo.try_pop() else { return }
         d.splice(step.at, step.at + step.gone.len(), step.came.view_of())
         d.version = step.now
-        d.go(step.at + step.came.len(), false)
+        // Of several changes, the first is the one that was asked for.
+        if place is .None { place = .Some(step.at + step.came.len()) }
+        d.go(place ?? 0, false)
         d.typed_ns = 0
         d.erased_ns = 0
         d.undo.push(move step)
@@ -212,6 +215,7 @@ pub fn Doc.new_line(mut d: Doc) {
     let with = d.eol()
     let s = if d.dressed && !d.in_fence(line) { shape_of(text) } else { Shape { body: indent_of(text) } }
     let listed = s.block == .Bullet || s.block == .Task || s.block == .Ordered || s.quote > 0
+    let next: u64 = 0
     if listed && s.body == text.len() && col == text.len() && d.from() == d.to() {
         // Enter on an empty item moves it out, and at the edge ends the list.
         if s.lead > 0 && s.quote == 0 { d.indent(true); return }
@@ -226,7 +230,8 @@ pub fn Doc.new_line(mut d: Doc) {
             let j = s.lead
             while std.text.is_ascii_digit(text.byte(j)) { j += 1 }
             let n = text[s.lead..j].parse_u64() ?? 0
-            with.push("${n + 1}${text[j..j + 1]} ")
+            next = n + 1
+            with.push("$next${text[j..j + 1]} ")
         }
     } else if !listed {
         let indent = text[0..std.num.min(indent_of(text), col)].clone()
@@ -247,6 +252,30 @@ pub fn Doc.new_line(mut d: Doc) {
         }
     }
     d.change(d.from(), d.to(), with, false)
+    if next > 0 { d.renumber(line + 1, s, next) }
+}
+
+/// Moves up the numbers of the items after `line`, which has just become number `n`. Stops at the
+/// first one that did not count on from there.
+fn Doc.renumber(mut d: Doc, line: u64, like: Shape, n: u64) {
+    let caret = d.caret
+    let last = n
+    let i = line + 1
+    while i < d.text.lines() && i < line + 1000 {
+        let text = d.line_text(i)
+        let s = shape_of(text)
+        i += 1
+        // What belongs to an item sits deeper than its number.
+        if s.quote == like.quote && (s.block == .Blank || s.lead > like.lead) { continue }
+        if s.block != .Ordered || s.lead != like.lead || s.quote != like.quote { break }
+        let j = s.lead
+        while std.text.is_ascii_digit(text.byte(j)) { j += 1 }
+        if (text[s.lead..j].parse_u64() ?? 0) != last { break }
+        last += 1
+        let at = d.text.start(i - 1)
+        d.change(at + s.lead, at + j, "$last", true)
+    }
+    d.go(caret, false)
 }
 
 /// The spaces or tab that one press of Tab adds.

@@ -324,3 +324,18 @@ test "an empty nested item moves out" {
     d.new_line()
     assert look(d) == "- a\n|"
 }
+
+test "adding an item numbers the rest again" {
+    let d = doc("1. a|\n   more\n2. b\n\n3. c\n7. d", "a.md")
+    d.crlf = false
+    d.new_line()
+    assert look(d) == "1. a\n2. |\n   more\n3. b\n\n4. c\n7. d"
+    d.take_back()
+    assert look(d) == "1. a|\n   more\n2. b\n\n3. c\n7. d" && !d.dirty()
+    d.do_again()
+    assert look(d) == "1. a\n2. |\n   more\n3. b\n\n4. c\n7. d"
+    let other = doc("1. a|\n1. b", "a.md")
+    other.crlf = false
+    other.new_line()
+    assert look(other) == "1. a\n2. |\n1. b"
+}
