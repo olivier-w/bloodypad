@@ -112,3 +112,14 @@ test "a file that can't be read again stays on screen" {
         assert s.docs[0].trouble.is_empty() && s.docs[0].stamp == -1 && s.note.contains("It is busy.")
     }
 }
+
+test "a file that opens at the second try says nothing" {
+    provide { ui.WindowHost } {
+        let s = with_text("")
+        s.docs[0].named("C:\\a.txt")
+        s.docs[0].trouble = "It isn't there any more."
+        s.receive(.File(Got { path: "C:\\a.txt", id: 1, text: Text.of(std.bytes.of_str("here")) }))
+        assert s.docs[0].trouble.is_empty() && s.note.is_empty()
+        assert std.text.from_utf8_lossy(s.docs[0].text.whole()) == "here"
+    }
+}

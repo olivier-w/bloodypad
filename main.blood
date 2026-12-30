@@ -58,9 +58,9 @@ pub fn App.receive(mut s: App, move got: Found) {
                 return
             }
             let .Some(i) = s.tab_of(id) else { return }
-            let again = !s.docs[i].loading
+            let again = !s.docs[i].loading && s.docs[i].trouble.is_empty()
             if again && s.docs[i].dirty() { s.say_so("${s.docs[i].name} changed on disk too. Saving replaces that version."); return }
-            if again && !trouble.is_empty() && s.docs[i].trouble.is_empty() {
+            if again && !trouble.is_empty() {
                 // Something else may be writing it right now. Any other stamp than this has it tried again.
                 s.docs[i].stamp = -1
                 s.say_so("${s.docs[i].name} can't be read again. $trouble")
@@ -180,7 +180,8 @@ fn App.take_paths(mut s: App) -> bool needs { Pane } {
 /// Reads files again that something else has written since, unless they have changes of their own.
 fn App.check_disk(mut s: App) needs { std.sys.Fs } {
     for i in 0..s.docs.len() {
-        if s.docs[i].path.is_empty() || s.docs[i].loading || !s.docs[i].trouble.is_empty() { continue }
+        if s.docs[i].path.is_empty() || s.docs[i].loading { continue }
+        if !s.docs[i].trouble.is_empty() { s.asks.push(.Load { path: s.docs[i].path.clone(), id: s.docs[i].id }); continue }
         let now = stamp_of(s.docs[i].path)
         if now == s.docs[i].stamp { continue }
         s.docs[i].stamp = now
