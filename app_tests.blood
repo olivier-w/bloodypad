@@ -185,3 +185,12 @@ test "a file that arrives puts the question away" {
         assert s.sheet == .None && s.tab == 1 && s.docs[0].dirty()
     }
 }
+
+test "a file that arrives closes the list" {
+    provide { ui.WindowHost } {
+        let s = with_text("one")
+        told(mut s, .Do(.Quick))
+        s.open("C:\\other.txt")
+        assert !s.quick.open && s.tab == 1
+    }
+}
