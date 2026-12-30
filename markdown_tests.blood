@@ -88,3 +88,7 @@ test "addresses with spaces and brackets" {
     assert address_at("[a]()", 1) == .Some("")
     assert address_at("[a](b \"title\")", 1) == .Some("b")
 }
+
+test "a tab after the bullet" {
+    assert shape_of("-\titem").block == .Bullet && shape_of("-\titem").body == 2
+}

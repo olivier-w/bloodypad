@@ -58,7 +58,7 @@ pub fn shape_of(line: [u8]) -> Shape {
         }
     }
     if (c == '-' || c == '*' || c == '_') && is_rule(line, i, c) { s.block = .Rule; return s }
-    if (c == '-' || c == '*' || c == '+') && i + 1 < n && line[i + 1] == ' ' {
+    if (c == '-' || c == '*' || c == '+') && i + 1 < n && (line[i + 1] == ' ' || line[i + 1] == '\t') {
         s.block = .Bullet
         s.body = i + 2
         if i + 4 < n && line[i + 2] == '[' && line[i + 4] == ']' && (i + 5 == n || line[i + 5] == ' ') {
