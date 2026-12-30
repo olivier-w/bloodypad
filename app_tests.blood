@@ -616,3 +616,13 @@ test "holding the scrollbar moves nothing" {
         assert !s.scrolling && s.hold < 0.0
     }
 }
+
+test "the scrollbar stops between lines" {
+    provide { ui.WindowHost } {
+        let all = ""
+        for _ in 0..400u64 { all.push("line\n") }
+        let s = with_text(all)
+        told(mut s, .ScrollTo(0.25))
+        assert s.docs[0].top == 100 && s.docs[0].off > 0.0
+    }
+}

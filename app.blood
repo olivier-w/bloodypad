@@ -753,8 +753,11 @@ pub fn act(mut s: App, mut m: Meter, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
             let at = clamp01(part) * n.to_f32()
             s.glide = 0.0
             s.scrolling = true
-            s.docs[i].top = std.num.min(at.to_u64(), n - 1)
+            let top = std.num.min(at.to_u64(), n - 1)
+            s.docs[i].top = top
             s.docs[i].off = 0.0
+            let part_of_line = clamp01(at - top.to_f32())
+            if part_of_line > 0.0 { let h = s.page.height(mut s.docs[i], mut m, top); s.docs[i].off = part_of_line * h }
             s.stale = true
             s.bar_seen = 0.0
         }
