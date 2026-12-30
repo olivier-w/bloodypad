@@ -248,3 +248,14 @@ test "selecting everything forgets the column" {
         assert s.docs[0].aim is .None && s.docs[0].picked() == 7
     }
 }
+
+test "wrapping brings every tab back" {
+    provide { ui.WindowHost } {
+        let s = with_text("one")
+        told(mut s, .Do(.Wrap))
+        s.docs[0].side = 300.0
+        told(mut s, .Do(.New))
+        told(mut s, .Do(.Wrap))
+        assert s.page.wrap && s.docs[0].side == 0.0
+    }
+}

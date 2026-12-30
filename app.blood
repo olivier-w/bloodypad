@@ -807,7 +807,7 @@ fn App.perform(mut s: App, mut m: Meter, asked: Action, move cmds: ui.Cmds<Msg>)
             s.arrive = Spring { x: 0.35, to: 1.0 }
             s.stale = true
         }
-        .Wrap => { s.page.wrap = !s.page.wrap; s.docs[i].side = 0.0; s.say_so(if s.page.wrap { "Lines wrap" } else { "Lines run on" }); s.stale = true; s.asks.push(.Remember) }
+        .Wrap => { s.page.wrap = !s.page.wrap; for k in 0..s.docs.len() { s.docs[k].side = 0.0 }; s.say_so(if s.page.wrap { "Lines wrap" } else { "Lines run on" }); s.stale = true; s.asks.push(.Remember) }
         .Breaks => if ready { s.docs[i].set_breaks(!s.docs[i].crlf); s.edited(mut m) }
         .ZoomIn => s.zoom(s.page.zoom + 0.1)
         .ZoomOut => s.zoom(s.page.zoom - 0.1)
