@@ -1,0 +1,96 @@
+namespace bloodypad
+
+fn text(s: str) -> Text { Text.of(std.bytes.of_str(s)) }
+fn shown(mut t: Text) -> str { std.bytes.to_str(t.whole()) ?? "?" }
+
+/// Checks the line table of an edited text against one made from scratch.
+fn agrees(mut t: Text, want: Vec<u8>) {
+    assert std.bytes.eq(t.whole(), want.view_of())
+    let fresh = Text.of(want.clone())
+    if fresh.pieces == 0 && t.pieces == 0 {
+        assert t.lines() == fresh.lines()
+        for i in 0..t.lines() { assert t.start(i) == fresh.start(i) }
+    }
+    let soft: u64 = 0
+    for i in 0..t.lines() {
+        assert t.start(i) <= t.start(i + 1)
+        assert t.start(i + 1) - t.start(i) <= PIECE * 2 + SLACK * 2
+        if t.is_piece(i) { soft += 1 }
+        assert t.line_at(t.start(i)) == i
+    }
+    assert soft == t.pieces
+}
+
+test "lines and their ends" {
+    let t = text("one\r\ntwo\n\nfour")
+    assert t.lines() == 4
+    assert t.start(1) == 5 && t.end(0) == 3 && t.end(1) == 8
+    assert t.start(2) == 9 && t.end(2) == 9
+    assert t.end(3) == t.len()
+    assert t.line_at(4) == 0 && t.line_at(5) == 1 && t.line_at(14) == 3
+    assert text("").lines() == 1
+    assert text("a\n").lines() == 2
+}
+
+test "replacing keeps lines right" {
+    let t = text("alpha\nbeta\ngamma\n")
+    t.replace(5, 6, [])
+    assert shown(mut t) == "alphabeta\ngamma\n"
+    assert t.lines() == 3
+    t.replace(5, 5, "\n\nx\n")
+    assert shown(mut t) == "alpha\n\nx\nbeta\ngamma\n"
+    assert t.lines() == 6 && t.start(3) == 9
+    t.replace(0, t.len(), [])
+    assert t.lines() == 1 && t.len() == 0
+    t.replace(0, 0, "z\n")
+    assert t.lines() == 2 && t.start(1) == 2
+}
+
+test "random edits agree with a fresh text" {
+    let seed: u64 = 7
+    let t = text("")
+    let want: Vec<u8> = []
+    for round in 0..1500u64 {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407)
+        let r = seed >> 33
+        let from = if want.is_empty() { 0 } else { r % (want.len() + 1) }
+        let to = std.num.min(want.len(), from + (r >> 7) % 40)
+        let with: Vec<u8> = []
+        let n = if round % 97 == 0 { 9000 } else { (r >> 13) % 60 }
+        for k in 0..n { with.push(if (r + k * 7) % 11 == 0 && n < 100 { '\n' } else if k % 50 == 9 { ' ' } else { 'a' }) }
+        t.replace(from, to, with.view_of())
+        let next = want.slice(0, from)
+        next.append_copy(with)
+        next.append_copy(want.slice(to, want.len()))
+        want = move next
+        if round % 10 == 0 { agrees(mut t, want) }
+    }
+    agrees(mut t, want)
+}
+
+test "a very long line comes in pieces" {
+    let long: Vec<u8> = Vec.filled(20_000, 'x')
+    long.push('\n')
+    long.push('y')
+    let t = Text.of(move long)
+    assert t.pieces == 4 && t.lines() == 6
+    t.replace(10, 19_990, [])
+    assert t.pieces == 0 && t.lines() == 2
+}
+
+test "encodings survive a round trip" {
+    for e in [Encoding.Utf8, .Utf8Bom, .Utf16Le, .Utf16Be, .Windows1252] {
+        let source = if e == .Windows1252 { "naïve “café” €5\r\n" } else { "naïve 血 🩸\r\n" }
+        let .Some(raw) = encode(source, e) else { assert false; return }
+        let back = decode(raw.clone())
+        assert back.encoding == e
+        assert !back.lossy
+        assert std.bytes.eq(back.bytes.view_of(), source)
+    }
+    assert encode("血", .Windows1252) is .None
+    assert decode([0xFF, 0xFE, 0x00, 0xD8]).lossy
+    let all: Vec<u8> = Vec.from_fn(256) { i => i.to_u8() }
+    let back = decode(all.clone())
+    assert back.encoding == .Windows1252
+    assert (encode(back.bytes.view_of(), .Windows1252) ?? []) == all
+}
