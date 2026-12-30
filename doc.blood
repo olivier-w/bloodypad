@@ -1,0 +1,242 @@
+/// One open file: its text, where the caret is, how it is shown and how it got that way.
+namespace bloodypad
+
+/// `Prose` is Markdown, `Plain` is text with nothing to color, and `Code` has line numbers.
+@derive(Copy, Eq)
+pub enum Kind { Prose, Plain, Code }
+
+/// One edit, kept so that it can be taken back.
+pub struct Step {
+    pub at: u64
+    pub gone: Vec<u8>
+    pub came: Vec<u8>
+    pub caret: u64
+    pub anchor: u64
+    /// The versions of the text before and after.
+    pub was: u64
+    pub now: u64
+    /// Undone together with the step before it.
+    pub chained: bool = false
+}
+
+pub struct Doc {
+    pub id: u64
+    /// Empty until the file has a place on disk.
+    pub path: str = ""
+    pub name: str = "Untitled"
+    pub text: Text = Text {}
+    pub kind: Kind = .Prose
+    pub lang: str = ""
+    /// Markdown shown dressed rather than as typed.
+    pub dressed: bool = true
+    pub encoding: Encoding = .Utf8
+    pub crlf: bool = true
+    pub lossy: bool = false
+    /// When the file was last written, as we last saw it.
+    pub stamp: i64 = 0
+    pub caret: u64 = 0
+    pub anchor: u64 = 0
+    /// The x that moving up and down tries to keep.
+    pub aim: Option<f32> = .None
+    /// The first line on screen, how far it is scrolled past the top, and how far to the side.
+    pub top: u64 = 0
+    pub off: f32 = 0.0
+    pub side: f32 = 0.0
+    /// Changes with every edit.
+    pub rev: u64 = 0
+    /// Names the current content; undoing brings the old name back.
+    pub version: u64 = 0
+    pub saved: u64 = 0
+    pub undo: Vec<Step> = []
+    pub redo: Vec<Step> = []
+    pub typed_ns: u64 = 0
+    pub loading: bool = false
+    /// The caret has been used. Until then a file is only being read, and shows no marks at all.
+    pub touched: bool = false
+    pub trouble: str = ""
+    /// The state of the highlighter at every 128th line.
+    pub flows: Vec<Flow> = []
+    pub table: Table = Table {}
+    pub words: u64 = 0
+    pub words_rev: u64 = 0xFFFF_FFFF
+}
+
+pub fn Doc.dirty(d: Doc) -> bool { d.version != d.saved }
+pub fn Doc.from(d: Doc) -> u64 { std.num.min(d.caret, d.anchor) }
+pub fn Doc.to(d: Doc) -> u64 { std.num.max(d.caret, d.anchor) }
+pub fn Doc.eol(d: Doc) -> str { if d.crlf { "\r\n" } else { "\n" } }
+/// Nothing in it, nothing on disk: an empty page that opening a file may replace.
+pub fn Doc.blank(d: Doc) -> bool { d.path.is_empty() && d.text.len() == 0 && !d.dirty() }
+
+/// How a file is shown, by its name, and the highlighter's word for its language.
+pub fn kind_of(name: str) -> (Kind, str) {
+    let base = std.text.ascii_lower_str(name)
+    let ext = extension(base)
+    match ext {
+        "md" | "markdown" | "mdown" | "mkd" | "mdx" => (.Prose, "")
+        "txt" | "text" | "" => (.Plain, "")
+        "rs" | "js" | "ts" | "jsx" | "tsx" | "mjs" | "cjs" | "mts" | "cts" | "py" | "sh" | "bash" | "zsh" | "json" | "cpp" | "cc" | "hpp" | "sql" | "yaml" | "yml" | "toml" | "swift" | "kt" | "kts" | "blood" | "diff" | "patch" => (.Code, ext)
+        "pyw" => (.Code, "py")
+        "jsonc" | "json5" | "webmanifest" => (.Code, "json")
+        "c" | "h" | "hlsl" | "glsl" | "m" | "cs" | "java" | "cxx" | "hxx" | "inl" => (.Code, "cpp")
+        "ini" | "cfg" | "conf" | "env" | "properties" | "editorconfig" | "gitconfig" | "lock" => (.Code, "toml")
+        "log" | "csv" | "tsv" | "gitignore" | "gitattributes" => (.Code, "plain")
+        _ => (.Code, "generic")
+    }
+}
+
+fn extension(name: str) -> str {
+    let i = name.len()
+    while i > 0 { i -= 1; if name.byte(i) == '.' { return name[i + 1..].clone() } }
+    ""
+}
+
+/// The name of the language, for the status bar.
+pub fn Doc.language(d: Doc) -> str {
+    match d.kind {
+        .Prose => "Markdown"
+        .Plain => "Plain text"
+        .Code => {
+            let ext = std.text.ascii_upper_str(extension(d.name))
+            match ext {
+                "" => "Text"
+                "RS" => "Rust", "PY" | "PYW" => "Python", "JS" | "MJS" | "CJS" => "JavaScript", "TS" | "MTS" => "TypeScript", "BLOOD" => "Blood"
+                "C" | "H" => "C", "CPP" | "CC" | "HPP" => "C++", "CS" => "C#", "KT" => "Kotlin", "SWIFT" => "Swift", "JAVA" => "Java", "SH" => "Shell"
+                "LOG" => "Log", _ => ext
+            }
+        }
+    }
+}
+
+/// Puts what was read from disk into `d`, forgetting what was there.
+pub fn Doc.fill(mut d: Doc, encoding: Encoding, lossy: bool, move text: Text) {
+    d.text = move text
+    d.encoding = encoding
+    d.lossy = lossy
+    d.crlf = first_break_is_crlf(d.text)
+    d.loading = false
+    d.trouble = ""
+    d.caret = std.num.min(d.caret, d.text.len())
+    d.anchor = d.caret
+    d.top = std.num.min(d.top, d.text.lines() - 1)
+    d.undo = []
+    d.redo = []
+    d.flows = []
+    d.rev += 1
+    d.version = d.rev
+    d.saved = d.version
+    d.touched = d.touched && d.caret > 0
+}
+
+fn first_break_is_crlf(t: Text) -> bool {
+    let at = t.start(1)
+    if t.lines() < 2 || at == 0 || t.byte(at - 1) != '\n' { return true }
+    at > 1 && t.byte(at - 2) == '\r'
+}
+
+pub fn Doc.named(mut d: Doc, path: str) {
+    d.path = path.clone()
+    d.name = last_part(path)
+    let (kind, lang) = kind_of(d.name)
+    d.kind = kind
+    d.lang = lang
+    d.dressed = kind == .Prose
+    d.flows = []
+    d.rev += 1
+}
+
+pub fn last_part(path: str) -> str {
+    let end = path.len()
+    while end > 0 && (path.byte(end - 1) == '\\' || path.byte(end - 1) == '/') { end -= 1 }
+    let from = end
+    while from > 0 && path.byte(from - 1) != '\\' && path.byte(from - 1) != '/' { from -= 1 }
+    if from == end { path.clone() } else { path[from..end].clone() }
+}
+
+/// The folder a path is in, without the final slash.
+pub fn folder_of(path: str) -> str {
+    let n = path.len() - last_part(path).len()
+    while n > 1 && (path.byte(n - 1) == '\\' || path.byte(n - 1) == '/') && path.byte(n - 2) != ':' { n -= 1 }
+    path[0..n].clone()
+}
+
+/// The number of the line at `line`, counting a line that was cut into pieces once.
+pub fn Doc.number(d: Doc, line: u64) -> u64 {
+    if d.text.pieces == 0 { return line + 1 }
+    let n: u64 = 1
+    for i in 1..line + 1 { if !d.text.is_piece(i) { n += 1 } }
+    n
+}
+
+// The highlighter's running state
+
+const STRIDE: u64 = 128
+
+@derive(Copy)
+pub struct Flow {
+    pub lexer: syntax.Lexer
+    /// The character that will close the code block we are in, or 0 outside of one.
+    pub fence: u8 = 0
+    pub ticks: u64 = 0
+}
+
+/// What a line turned out to be while the highlighter passed over it.
+@derive(Copy, Eq)
+pub enum Part { Body, Open, Inside, Close }
+
+/// Moves past `line`, leaving its colors in `spans`.
+pub fn Flow.step(mut f: Flow, line: str, dressed: bool, mut spans: Vec<syntax.Span>) -> Part {
+    spans.clear()
+    if !dressed {
+        syntax.lex_line(mut f.lexer, line, mut spans)
+        return .Inside
+    }
+    let mark = if line.len() < 200 { fence_of(line) } else { Option<(u8, u64, u64)>.None }
+    if f.fence == 0 {
+        let .Some((c, n, rest)) = mark else { return .Body }
+        f.fence = c
+        f.ticks = n
+        f.lexer = syntax.start(fence_language(line[rest..]))
+        return .Open
+    }
+    if mark is .Some((c, n, rest)) {
+        if c == f.fence && n >= f.ticks && line[rest..].trim().is_empty() {
+            f.fence = 0
+            return .Close
+        }
+    }
+    syntax.lex_line(mut f.lexer, line, mut spans)
+    .Inside
+}
+
+fn fence_language(info: str) -> str {
+    let word = info.trim()
+    let end: u64 = 0
+    while end < word.len() && word.byte(end) != ' ' && word.byte(end) != '{' && word.byte(end) != ',' { end += 1 }
+    match std.text.ascii_lower_str(word[0..end].clone()) { "" | "text" | "txt" | "plain" => "plain", "powershell" | "ps1" | "bat" | "cmd" | "go" | "java" | "cs" | "csharp" | "php" | "ruby" | "rb" | "lua" | "zig" => "generic", name => name }
+}
+
+pub fn Doc.line_text(d: Doc, line: u64) -> str { std.text.from_utf8_lossy(d.text.take(d.text.start(line), d.text.end(line)).view_of()) }
+
+/// The highlighter's state at the start of `line`. Far past anything read so far it is a guess,
+/// made from the lines just above, because reading everything in between would take too long.
+pub fn Doc.flow_at(mut d: Doc, line: u64) -> Flow {
+    let spans: Vec<syntax.Span> = []
+    let dressed = d.dressed
+    if d.flows.is_empty() { d.flows.push(Flow { lexer: syntax.start(d.lang) }) }
+    let want = line / STRIDE
+    if want > d.flows.len() + 300 {
+        let f = d.flows[0]
+        for i in line - STRIDE..line { let _ = f.step(d.line_text(i), dressed, mut spans) }
+        return f
+    }
+    while d.flows.len() <= want {
+        let f = d.flows[d.flows.len() - 1]
+        let from = (d.flows.len() - 1) * STRIDE
+        for i in from..from + STRIDE { let _ = f.step(d.line_text(i), dressed, mut spans) }
+        d.flows.push(f)
+    }
+    let f = d.flows[want]
+    for i in want * STRIDE..line { let _ = f.step(d.line_text(i), dressed, mut spans) }
+    f
+}
