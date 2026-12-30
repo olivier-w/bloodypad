@@ -26,6 +26,7 @@ pub fn Doc.change(mut d: Doc, from: u64, to: u64, with: [u8], chained: bool) {
     d.undo.push(move step)
     d.redo = []
     d.typed_ns = 0
+    d.erased_ns = 0
     d.go(from + with.len(), false)
 }
 
@@ -62,6 +63,7 @@ pub fn Doc.take_back(mut d: Doc) {
         d.anchor = step.anchor
         d.aim = .None
         d.typed_ns = 0
+        d.erased_ns = 0
         let more = step.chained
         d.redo.push(move step)
         if !more { return }
@@ -75,6 +77,7 @@ pub fn Doc.do_again(mut d: Doc) {
         d.version = step.now
         d.go(step.at + step.came.len(), false)
         d.typed_ns = 0
+        d.erased_ns = 0
         d.undo.push(move step)
         let n = d.redo.len()
         if n == 0 || !d.redo[n - 1].chained { return }
@@ -138,15 +141,42 @@ pub fn Doc.word_at(d: Doc, at: u64) -> (u64, u64) {
 
 // Typing
 
-pub fn Doc.erase(mut d: Doc, forward: bool, word: bool) {
+/// Takes away the selection, or the character or word beside the caret. Characters that go one
+/// right after the other come back together; without a time each comes back alone.
+pub fn Doc.erase(mut d: Doc, forward: bool, word: bool, now_ns: u64 = 0) {
     let from = d.from()
     let to = d.to()
+    let single = from == to && !word && now_ns > 0
     if from == to {
         if forward { to = if word { d.next_word(to) } else { d.beside(to, true) } }
         else if !word && d.unindent_mark() { return }
         else { from = if word { d.prev_word(from) } else { d.beside(from, false) } }
     }
+    if single && d.erase_more(from, to, now_ns) { return }
     d.change(from, to, [], false)
+    if single { d.erased_ns = now_ns }
+}
+
+/// Adds to the last step when that took away the text right beside this, moments ago.
+fn Doc.erase_more(mut d: Doc, from: u64, to: u64, now_ns: u64) -> bool {
+    let n = d.undo.len()
+    if from == to || n == 0 || d.erased_ns == 0 || now_ns - d.erased_ns >= 1_200_000_000 { return false }
+    if d.undo[n - 1].now != d.version || !d.undo[n - 1].came.is_empty() { return false }
+    let at = d.undo[n - 1].at
+    let gone = d.text.take(from, to)
+    // Every line is a step of its own.
+    if (at != from && at != to) || gone.contains('\n') { return false }
+    if at == from { d.undo[n - 1].gone.append_copy(gone) } else {
+        gone.append_copy(d.undo[n - 1].gone)
+        d.undo[n - 1].gone = move gone
+        d.undo[n - 1].at = from
+    }
+    d.splice(from, to, [])
+    d.version = d.rev
+    d.undo[n - 1].now = d.version
+    d.go(from, false)
+    d.erased_ns = now_ns
+    true
 }
 
 /// Backspace right after an empty list mark takes the whole mark away.

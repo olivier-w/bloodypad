@@ -50,6 +50,7 @@ pub struct Doc {
     pub undo: Vec<Step> = []
     pub redo: Vec<Step> = []
     pub typed_ns: u64 = 0
+    pub erased_ns: u64 = 0
     pub loading: bool = false
     /// The caret has been used. Until then a file is only being read, and shows no marks at all.
     pub touched: bool = false
@@ -66,6 +67,7 @@ pub fn Doc.kept(mut d: Doc) {
     d.saved = d.version
     d.lossy = false
     d.typed_ns = 0
+    d.erased_ns = 0
 }
 
 pub fn Doc.dirty(d: Doc) -> bool { d.version != d.saved }

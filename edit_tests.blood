@@ -135,7 +135,7 @@ test "random editing can always be undone" {
         let r = seed >> 35
         d.go((r >> 5) % (d.text.len() + 1), r % 3 == 0)
         match r % 11 {
-            0 => d.erase(false, false), 1 => d.erase(true, true), 2 => d.new_line(), 3 => d.indent(false), 4 => d.indent(true)
+            0 => d.erase(round % 2 == 0, false, round + 1), 1 => d.erase(true, true), 2 => d.new_line(), 3 => d.indent(false), 4 => d.indent(true)
             5 => d.wrap_in("*"), 6 => d.shift_lines(true), 7 => d.shift_lines(false), 8 => d.take_back(), 9 => d.insert("né", round), _ => d.insert("x", round)
         }
     }
@@ -249,4 +249,24 @@ test "undo comes back to what was saved" {
     assert look(d) == "ab|" && d.dirty()
     d.take_back()
     assert look(d) == "a|" && !d.dirty()
+}
+
+test "backspaces are undone together" {
+    let d = doc("one two|", "a.txt")
+    for t in 1..4u64 { d.erase(false, false, t) }
+    assert look(d) == "one |"
+    d.erase(false, false, 9_000_000_000)
+    assert look(d) == "one|"
+    d.take_back()
+    assert look(d) == "one |"
+    d.take_back()
+    assert look(d) == "one two|" && !d.dirty()
+    let f = doc("|abc", "a.txt")
+    f.erase(true, false, 1)
+    f.erase(true, false, 2)
+    assert look(f) == "|c"
+    f.take_back()
+    assert look(f) == "|abc"
+    f.do_again()
+    assert look(f) == "|c"
 }

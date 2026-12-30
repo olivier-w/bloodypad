@@ -617,7 +617,7 @@ pub fn act(mut s: App, mut m: Meter, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
             }
         }
         .Go { way, extend } => if ready { s.go(mut m, way, extend) }
-        .Erase { forward, word } => if ready { s.docs[i].erase(forward, word); s.edited(mut m) }
+        .Erase { forward, word } => if ready { s.docs[i].erase(forward, word, s.now_ns); s.edited(mut m) }
         .Enter => if ready { s.docs[i].new_line(); s.edited(mut m) }
         .Indent { out } => if ready { s.docs[i].indent(out); s.edited(mut m) }
         .Shift { down } => if ready { s.docs[i].shift_lines(down); s.edited(mut m) }
