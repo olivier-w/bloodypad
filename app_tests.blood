@@ -65,3 +65,8 @@ test "the last line has the number shown beside it" {
         assert s.quick.items[0].place == "1 to 2"
     }
 }
+
+test "a page is named after its first words" {
+    assert title_from(with_text("---\n\n# The *plan*: b/c\nmore").docs[0]) == "The plan bc"
+    assert title_from(with_text("- - -\n").docs[0]) == "Untitled"
+}

@@ -144,7 +144,9 @@ fn title_from(d: Doc) -> str {
             if c >= 0x80 || std.text.is_ascii_alnum(c.to_u8()) || c == ' ' || c == '-' || c == '_' { out.push_char(c) }
         }
         let name = out.trim()
-        if !name.is_empty() { return name }
+        let words = false
+        for b in std.bytes.of_str(name) { if wordy(b) { words = true } }
+        if words { return name }
     }
     "Untitled"
 }
