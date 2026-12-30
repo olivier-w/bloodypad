@@ -145,6 +145,9 @@ pub struct App {
     pub w: f32 = 1100.0
     pub h: f32 = 760.0
     pub maximized: bool = false
+    /// The size of the window when it is not maximized.
+    pub own_w: f32 = 1100.0
+    pub own_h: f32 = 760.0
     pub active: bool = true
     /// None follows Windows.
     /// Dark or light, or none to go with Windows.

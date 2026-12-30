@@ -199,6 +199,8 @@ fn on(mut s: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> needs 
 }
 
 fn window(mut s: App, lines: Lines) -> u8 needs { ui.WindowHost, ui.desktop.Host, Pane, std.sys.Fs, std.sys.Env } {
+    s.w = s.own_w
+    s.h = s.own_h
     s.system_dark = Pane.dark() != 0
     s.shade = Spring.at(if s.dark() { 1.0 } else { 0.0 })
     let sh = ui.Window.open(s.w, s.h, "Bloodypad", if s.dark() { .Dark } else { .Light }, .Standard { min_w_pt: 480.0, min_h_pt: 320.0 })
@@ -249,6 +251,7 @@ fn window(mut s: App, lines: Lines) -> u8 needs { ui.WindowHost, ui.desktop.Host
 
         let size = scene.vp()
         if size.w != s.w || size.h != s.h { s.w = size.w; s.h = size.h; s.stale = true }
+        if !big && size.w >= 480.0 && size.h >= 320.0 { s.own_w = size.w; s.own_h = size.h }
         let now = ui.WindowHost.now_ns()
         let dt = std.num.min(0.05, (now - last).to_f32() / 1_000_000_000.0)
         last = now

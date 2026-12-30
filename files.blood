@@ -130,6 +130,13 @@ pub fn App.recall(mut s: App, text: str) {
         match line[0..eq] {
             "theme" => { s.theme = if value == "dark" { .Some(true) } else if value == "light" { .Some(false) } else { .None } }
             "zoom" => { s.page.zoom = std.f32.clamp((value.parse_u64() ?? 100).to_f32() / 100.0, 0.6, 3.0) }
+            "size" => {
+                let x = std.bytes.find_byte(value, 0, value.len(), 'x')
+                if x < value.len() {
+                    s.own_w = std.f32.clamp((value[0..x].parse_u64() ?? 1100).to_f32(), 480.0, 8000.0)
+                    s.own_h = std.f32.clamp((value[x + 1..].parse_u64() ?? 760).to_f32(), 320.0, 8000.0)
+                }
+            }
             "wrap" => { s.page.wrap = value != "0" }
             "recent" => if s.recents.len() < 40 && !value.is_empty() { s.recents.push(move value) }
             _ => {}
@@ -140,6 +147,7 @@ pub fn App.recall(mut s: App, text: str) {
 pub fn App.memory(s: App) -> str {
     let out = "theme=${match s.theme { .None => "system", .Some(dark) => if dark { "dark" } else { "light" } }}\n"
     out.push("zoom=${(s.page.zoom * 100.0 + 0.5).to_u64()}\nwrap=${if s.page.wrap { "1" } else { "0" }}\n")
+    out.push("size=${(s.own_w + 0.5).to_u64()}x${(s.own_h + 0.5).to_u64()}\n")
     for r in s.recents { out.push("recent=$r\n") }
     out
 }

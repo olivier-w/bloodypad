@@ -559,3 +559,12 @@ test "both ways to paste" {
         assert match typed_key(.Char { ch: 'v' }, ui.Mods { cmd: true, shift }) { .Some(.Do(a)) => a == .Paste, _ => false }
     }
 }
+
+test "the size of the window is remembered" {
+    let s = fresh_app()
+    s.recall("size=900x640\n")
+    assert s.own_w == 900.0 && s.own_h == 640.0
+    s.recall("size=1x99999\nsize=nonsense\n")
+    assert s.own_w == 480.0 && s.own_h == 8000.0
+    assert s.memory().contains("size=480x8000")
+}
