@@ -109,6 +109,14 @@ fn App.consider(s: App, mut items: Vec<Item>, want: str, path: str, name: str, p
     items.push(Item { path: path.clone(), name: name.clone(), place: place.clone(), source, score })
 }
 
+/// Makes row `k` the pick, scrolling the list to it.
+fn App.point_at(mut s: App, mut m: Meter, k: u64) needs { ui.WindowHost } {
+    s.quick.pick = k
+    if k < s.quick.first { s.quick.first = k }
+    if k >= s.quick.first + MOST_ITEMS { s.quick.first = k + 1 - MOST_ITEMS }
+    s.look_behind(mut m)
+}
+
 /// Shows the pick on the page behind.
 fn App.look_behind(mut s: App, mut m: Meter) needs { ui.WindowHost } {
     if s.quick.pick >= s.quick.items.len() { return }

@@ -329,3 +329,18 @@ test "many tabs still fit" {
     s.w = 1100.0
     assert 44.0 + s.tab_width() * s.docs.len().to_f32() < s.w - BUTTONS
 }
+
+test "the list has two ends" {
+    provide { ui.WindowHost } {
+        let s = with_text("one")
+        s.recents = ["C:\\a.txt", "C:\\b.txt"]
+        told(mut s, .Do(.Quick))
+        let last = s.quick.items.len() - 1
+        told(mut s, .QuickBy(-1))
+        assert s.quick.pick == 0
+        told(mut s, .QuickBy(99))
+        assert s.quick.pick == last
+        told(mut s, .QuickMove(1))
+        assert s.quick.pick == 0
+    }
+}

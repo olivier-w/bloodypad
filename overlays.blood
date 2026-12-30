@@ -103,7 +103,7 @@ fn quick_view(mut v: ui.View<Msg>, s: App, p: Palette) {
             }
             v.on_input { move e => match e.kind {
                 .Down { .. } => ui.Reply.Take
-                .Wheel { dy, .. } => ui.Reply.Send(.QuickMove(if dy > 0.0 { 1 } else { -1 }))
+                .Wheel { dy, .. } => ui.Reply.Send(.QuickBy(if dy > 0.0 { 1 } else { -1 }))
                 _ => ui.Reply.Pass
             } }
         }
