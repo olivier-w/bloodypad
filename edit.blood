@@ -168,16 +168,22 @@ pub fn Doc.word_at(d: Doc, at: u64) -> (u64, u64) {
 
 // Typing
 
+@derive(Copy, Eq)
+pub enum Deletion { Left, Right, WordLeft, WordRight }
+
 /// Takes away the selection, or the character or word beside the caret. Characters that go one
 /// right after the other come back together; without a time each comes back alone.
-pub fn Doc.erase(mut d: Doc, forward: bool, word: bool, now_ns: u64 = 0) {
+pub fn Doc.erase(mut d: Doc, way: Deletion, now_ns: u64 = 0) {
     let from = d.from()
     let to = d.to()
-    let single = from == to && !word && now_ns > 0
+    let single = from == to && (way == .Left || way == .Right) && now_ns > 0
     if from == to {
-        if forward { to = if word { d.next_word(to) } else { d.beside(to, true) } }
-        else if !word && d.unindent_mark() { return }
-        else { from = if word { d.prev_word(from) } else { d.back_from(from) } }
+        match way {
+            .Left => { if d.unindent_mark() { return }; from = d.back_from(from) }
+            .Right => { to = d.beside(to, true) }
+            .WordLeft => { from = d.prev_word(from) }
+            .WordRight => { to = d.next_word(to) }
+        }
     }
     if single && d.erase_more(from, to, now_ns) { return }
     d.change(from, to, [], false)

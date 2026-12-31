@@ -14,9 +14,10 @@ It starts out dark. Ctrl+Shift+L, or the button in the lower right corner, switc
 
 ## Build
 
-Needs Blood 0.0.26, LLVM, the MSVC build tools and a Windows 10 or 11 SDK.
+Install Blood 0.0.29, LLVM, the MSVC build tools and a Windows 10 or 11 SDK.
 
 ```powershell
+blood load .  # Run once after a Blood update
 blood build   # bloodypad.exe
 blood run     # build and open
 blood test

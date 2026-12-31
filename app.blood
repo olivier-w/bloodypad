@@ -19,13 +19,13 @@ pub enum Way { Left, Right, WordLeft, WordRight, Home, End, Up, Down, PageUp, Pa
 pub enum Msg {
     Type(str)
     Compose { text: str }
-    Press { x: f32, y: f32, clicks: u32, extend: bool, follow: bool }
+    Press { x: f32, y: f32, clicks: u32, mods: ui.Mods }
     Drag { x: f32, y: f32 }
     Release
     Over(bool)
     Wheel { dx: f32, dy: f32, precise: bool, zoom: bool }
     Go { way: Way, extend: bool }
-    Erase { forward: bool, word: bool }
+    Erase(Deletion)
     Enter
     Indent { out: bool }
     Shift { down: bool }
@@ -46,14 +46,20 @@ pub enum Msg {
     ScrollEnd
 }
 
+@derive(Copy)
+pub struct SaveRequest {
+    pub id: u64
+    pub choose_path: bool = false
+    pub close: bool = false
+}
+
 /// Things only the window loop can do.
 pub enum Ask {
     Load { path: str, id: u64 }
     Peek(str)
     List(str)
     Pick
-    /// Saves a document, asking where when it has no place yet or `again` is set, and closes it when `shut` is.
-    Save { id: u64, again: bool, shut: bool }
+    Save(SaveRequest)
     Clip(str)
     Paste
     Browse(str)
@@ -122,6 +128,7 @@ pub struct Quick {
     pub back: Back = Back {}
 }
 
+@derive(Copy)
 pub struct TabMark {
     pub id: u64
     pub x: Spring
@@ -406,8 +413,9 @@ fn App.tick_tabs(mut s: App, dt: f32) -> bool {
         let id = s.docs[i].id
         let x = 44.0 + wide * i.to_f32()
         let k = marks.find_index { t => t.id == id }
-        let t = TabMark { id, x: Spring { x, to: x }, w: Spring { x: if marks.is_empty() { wide } else { wide * 0.55 }, to: wide }, drop: Spring {} }
-        if k is .Some(j) { t = TabMark { id, x: marks[j].x, w: marks[j].w, drop: marks[j].drop, fell: marks[j].fell } }
+        let t = if k is .Some(j) { marks[j] } else {
+            TabMark { id, x: Spring.at(x), w: Spring { x: if marks.is_empty() { wide } else { wide * 0.55 }, to: wide }, drop: Spring {} }
+        }
         t.x.to = x
         t.w.to = wide
         t.drop.to = if s.docs[i].dirty() { 1.0 } else { 0.0 }
@@ -415,7 +423,7 @@ fn App.tick_tabs(mut s: App, dt: f32) -> bool {
         if t.w.step(dt, 26.0) { busy = true }
         if t.drop.step(dt, 24.0, 0.35) { busy = true }
         if t.fell < 1.1 { t.fell += dt; busy = true }
-        next.push(move t)
+        next.push(t)
     }
     s.marks = move next
     busy
@@ -451,7 +459,7 @@ fn App.reach(mut s: App) {
     if a < s.grip_from { s.docs[i].anchor = s.grip_to; s.docs[i].caret = a } else { s.docs[i].anchor = s.grip_from; s.docs[i].caret = std.num.max(b, s.grip_to) }
 }
 
-fn App.press(mut s: App, mut m: Meter, x: f32, y: f32, times: u32, extend: bool, follow: bool) needs { ui.WindowHost } {
+fn App.press(mut s: App, mut m: Meter, x: f32, y: f32, times: u32, mods: ui.Mods) needs { ui.WindowHost } {
     let i = s.tab
     if s.peeking() || s.behind() != i { return }
     let at = s.page.hit(s.docs[i], x, y)
@@ -465,7 +473,7 @@ fn App.press(mut s: App, mut m: Meter, x: f32, y: f32, times: u32, extend: bool,
             return
         }
     }
-    if follow {
+    if mods.cmd {
         let start = s.docs[i].text.start(line)
         if address_at(s.docs[i].line_text(line), at - start) is .Some(url) {
             // Outside of Markdown, brackets don't make a link.
@@ -478,7 +486,7 @@ fn App.press(mut s: App, mut m: Meter, x: f32, y: f32, times: u32, extend: bool,
     s.docs[i].touched = true
     s.grip = if x < s.page.gutter && times == 1 { 3 } else { std.num.min(times, 3u32) }
     if s.grip == 1 {
-        s.docs[i].go(at, extend)
+        s.docs[i].go(at, mods.shift)
         s.grip_from = s.docs[i].anchor
         s.grip_to = s.grip_from
     } else {
@@ -678,9 +686,9 @@ pub fn act(mut s: App, mut m: Meter, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
         // Letters typed so fast after Ctrl+P that the field didn't have the keyboard yet.
         .Type(text) => if s.quick.open { s.quick.text.push(text); s.quick.pick = 0; s.quick.first = 0; s.sift(); s.look_behind(mut m) } else if ready { s.docs[i].insert(text, s.now_ns); s.edited(mut m) }
         .Compose { text } => { s.composing = move text; s.calm = 0.0 }
-        .Press { x, y, clicks, extend, follow } => {
+        .Press { x, y, clicks, mods } => {
             s.keys = .Some(page_id()); cmds.focus(page_id())
-            if ready { s.press(mut m, x, y, clicks, extend, follow) }
+            if ready { s.press(mut m, x, y, clicks, mods) }
         }
         .Drag { x, y } => if s.grip > 0 {
             s.mouse_x = x
@@ -713,7 +721,7 @@ pub fn act(mut s: App, mut m: Meter, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
             }
         }
         .Go { way, extend } => if ready { s.go(mut m, way, extend) }
-        .Erase { forward, word } => if ready { s.docs[i].erase(forward, word, s.now_ns); s.edited(mut m) }
+        .Erase(way) => if ready { s.docs[i].erase(way, s.now_ns); s.edited(mut m) }
         .Enter => if ready { s.docs[i].new_line(); s.edited(mut m) }
         .Indent { out } => if ready { s.docs[i].indent(out); s.edited(mut m) }
         .Shift { down } => if ready { s.docs[i].shift_lines(down); s.edited(mut m) }
@@ -817,8 +825,7 @@ fn App.perform(mut s: App, mut m: Meter, asked: Action, move cmds: ui.Cmds<Msg>)
             s.keys = .Some(page_id()); cmds.focus(page_id())
         }
         .Open => { s.shut_quick(mut m); s.asks.push(.Pick); s.keys = .Some(page_id()); cmds.focus(page_id()) }
-        .Save => if ready { s.asks.push(.Save { id: s.docs[i].id, again: s.docs[i].lossy, shut: false }) }
-        .SaveAs => if ready { s.asks.push(.Save { id: s.docs[i].id, again: true, shut: false }) }
+        .Save | .SaveAs => if ready { s.asks.push(.Save(SaveRequest { id: s.docs[i].id, choose_path: a == .SaveAs || s.docs[i].lossy })) }
         .Close => { let id = s.docs[i].id; s.close(id, false) }
         .Shut => s.quit()
         .NextTab => { s.show((i + 1) % s.docs.len()); s.keys = .Some(page_id()); cmds.focus(page_id()) }
@@ -873,7 +880,7 @@ fn App.perform(mut s: App, mut m: Meter, asked: Action, move cmds: ui.Cmds<Msg>)
                 if a == .Cut { s.docs[i].change(a0, b0, [], false); s.edited(mut m) }
             } else {
                 s.asks.push(.Clip(s.selected()))
-                if a == .Cut { s.docs[i].erase(false, false); s.edited(mut m) }
+                if a == .Cut { s.docs[i].erase(.Left); s.edited(mut m) }
             }
         }
         .Paste => if ready { s.asks.push(.Paste) }
@@ -905,7 +912,7 @@ fn App.perform(mut s: App, mut m: Meter, asked: Action, move cmds: ui.Cmds<Msg>)
         .SelectLine => { s.docs[i].select_lines(); s.show_caret(mut m) }
         .Minimize => s.asks.push(.Minimize)
         .Maximize => s.asks.push(.Maximize)
-        .SaveIt => if s.sheet != .None { s.asks.push(.Save { id: s.docs[i].id, again: s.docs[i].lossy, shut: true }) }
+        .SaveIt => if s.sheet != .None { s.asks.push(.Save(SaveRequest { id: s.docs[i].id, choose_path: s.docs[i].lossy, close: true })) }
         .DropIt => {
             let was = s.sheet
             s.sheet = .None

@@ -72,8 +72,8 @@ fn typed_key(key: ui.KeyIn, mods: ui.Mods) -> Option<Msg> {
         .Enter => .Some(if ctrl { .Do(.Tick) } else { .Enter })
         .Space => if ctrl { .None } else { .Some(.Type(" ")) }
         .Tab => if ctrl { .None } else { .Some(.Indent { out: extend }) }
-        .Backspace => .Some(.Erase { forward: false, word: ctrl })
-        .Delete => if extend { .Some(.Do(.Cut)) } else { .Some(.Erase { forward: true, word: ctrl }) }
+        .Backspace => .Some(.Erase(if ctrl { .WordLeft } else { .Left }))
+        .Delete => if extend { .Some(.Do(.Cut)) } else { .Some(.Erase(if ctrl { .WordRight } else { .Right })) }
         .Insert => if extend { .Some(.Do(.Paste)) } else if ctrl { .Some(.Do(.Copy)) } else { .None }
         .Char { ch } => {
             // Ctrl+Alt is how some keyboards write letters like ą and ź.
@@ -112,7 +112,7 @@ fn page_view(mut v: ui.View<Msg>, s: App, p: Palette) {
     let drag_shift = STRIP
     v.on_input { move e =>
         match e.kind {
-            .Down { button, clicks } => if button == .Left { ui.Reply.Send(.Press { x: e.x, y: e.y - drag_shift, clicks: (clicks - 1) % 3 + 1, extend: e.mods.shift, follow: e.mods.cmd }) } else { ui.Reply.Pass }
+            .Down { button, clicks } => if button == .Left { ui.Reply.Send(.Press { x: e.x, y: e.y - drag_shift, clicks: (clicks - 1) % 3 + 1, mods: e.mods }) } else { ui.Reply.Pass }
             .Move => if grip { ui.Reply.Send(.Drag { x: e.x, y: e.y - drag_shift }) } else if !over { ui.Reply.Send(.Over(true)) } else { ui.Reply.Pass }
             .Up { button } => if button == .Left { ui.Reply.Send(.Release) } else { ui.Reply.Pass }
             .Cancel => ui.Reply.Send(.Release)
@@ -247,8 +247,8 @@ fn letters(mut v: ui.View<Msg>, s: App, l: Line, p: Palette, x: f32, y: f32, t: 
 
 /// How far below its box's middle a face's baseline sits.
 fn App.baseline(s: App, face: u8, size: f32) -> f32 {
-    let face = if face == PROSE_ITALIC { PROSE } else if face == PROSE_BOTH { PROSE_BOLD } else { face }
-    for (f, k) in s.sits { if f == face { return k * size } }
+    let base_face = if face == PROSE_ITALIC { PROSE } else if face == PROSE_BOTH { PROSE_BOLD } else { face }
+    for (f, k) in s.sits { if f == base_face { return k * size } }
     size * 0.33
 }
 

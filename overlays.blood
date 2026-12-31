@@ -37,7 +37,7 @@ fn find_bar(mut v: ui.View<Msg>, s: App, p: Palette) {
             let all = if n == MOST_MATCHES { "${grouped(n)}+" } else { grouped(n) }
             let count = if s.find.text.is_empty() { "" } else if n == 0 { "None" } else if at > 0 { "$at of $all" } else { all.clone() }
             place(mut v, "count", field + 10.0, 7.0, 66.0, 32.0) { mut v => say(mut v, count, 0.0, 0.0, 66.0, 32.0, 11.5, LABEL, if n == 0 { p.red } else { p.soft }, .Center) }
-            word_button(mut v, "case", w - 127.0, 9.0, 28.0, 28.0, "Aa", p, s.find.exact, .Do(.MatchCase), false, "Match capitals (Alt+C)")
+            word_button(mut v, "case", w - 127.0, 9.0, 28.0, 28.0, "Aa", p, .Do(.MatchCase), ButtonOptions { strong: s.find.exact, label: "Match capitals (Alt+C)" })
             icon_button(mut v, "up", w - 97.0, 9.0, 28.0, 28.0, p, .Do(.FindPrev), "Previous match") { mut v => glyph(mut v, "icon", .Up, 14.0, p.soft, 1.5) }
             icon_button(mut v, "down", w - 67.0, 9.0, 28.0, 28.0, p, .Do(.FindNext), "Next match") { mut v => glyph(mut v, "icon", .Down, 14.0, p.soft, 1.5) }
             icon_button(mut v, "shut", w - 37.0, 9.0, 28.0, 28.0, p, .Do(.Dismiss), "Close") { mut v => glyph(mut v, "icon", .Close, 13.0, p.soft, 1.4) }
@@ -45,21 +45,27 @@ fn find_bar(mut v: ui.View<Msg>, s: App, p: Palette) {
                 entry(mut v, "with", 7.0, 46.0, field, "Replace with", s.find.with, 13.5, p, { move text => .WithText(move text) })
                 v.on_key(.Escape, ui.Mods {}, .Do(.Dismiss))
                 v.on_key(.Enter, ui.Mods {}, .Do(.ReplaceOne))
-                word_button(mut v, "one", field + 14.0, 48.0, 84.0, 28.0, "Replace", p, false, .Do(.ReplaceOne))
-                word_button(mut v, "all", field + 104.0, 48.0, 88.0, 28.0, "All", p, false, .Do(.ReplaceAll))
+                word_button(mut v, "one", field + 14.0, 48.0, 84.0, 28.0, "Replace", p, .Do(.ReplaceOne))
+                word_button(mut v, "all", field + 104.0, 48.0, 88.0, 28.0, "All", p, .Do(.ReplaceAll))
             }
         }
         v.on_input { move e => match e.kind { .Down { .. } | .Wheel { .. } => ui.Reply.Take, _ => ui.Reply.Pass } }
     }
 }
 
-fn word_button(mut v: ui.View<Msg>, key: str, x: f32, y: f32, w: f32, h: f32, text: str, p: Palette, strong: bool, move msg: Msg, sheet: bool = false, what: str = "") {
+struct ButtonOptions {
+    strong: bool = false
+    sheet: bool = false
+    label: str = ""
+}
+
+fn word_button(mut v: ui.View<Msg>, key: str, x: f32, y: f32, w: f32, h: f32, text: str, p: Palette, move msg: Msg, options: ButtonOptions = ButtonOptions {}) {
     v.col(key, ui.Box { w: .Fixed(x + w), h: .Fixed(y + h), pad: ui.Insets { left: x, top: y } }) { mut v =>
-        let style = if strong { ui.Style { radius: 7.0, bg: .Some(rgb(BLOOD)), hover_bg: .Some(rgb(BLOOD_OVER)), pressed_bg: .Some(rgb(BLOOD_DOWN)) } }
+        let style = if options.strong { ui.Style { radius: 7.0, bg: .Some(rgb(BLOOD)), hover_bg: .Some(rgb(BLOOD_OVER)), pressed_bg: .Some(rgb(BLOOD_DOWN)) } }
             else { ui.Style { radius: 7.0, bg: .Some(p.hover), hover_bg: .Some(p.press), pressed_bg: .Some(p.edge) } }
-        v.stack("hit", ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(style) }) { mut v => say(mut v, text, 0.0, 0.0, w, h, 13.0, LABEL_BOLD, if strong { rgb(0xFFFFFF) } else { p.ink }, .Center) }
+        v.stack("hit", ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(style) }) { mut v => say(mut v, text, 0.0, 0.0, w, h, 13.0, LABEL_BOLD, if options.strong { rgb(0xFFFFFF) } else { p.ink }, .Center) }
         v.on_click(move msg)
-        if sheet {
+        if options.sheet {
             v.on_key(.Escape, ui.Mods {}, .Do(.Dismiss))
             let yes: Vec<u32> = ['s', 'y']
             let no: Vec<u32> = ['n', 'd']
@@ -67,7 +73,7 @@ fn word_button(mut v: ui.View<Msg>, key: str, x: f32, y: f32, w: f32, h: f32, te
             for c in no { v.on_key(.Char { ch: c }, ui.Mods {}, .Do(.DropIt)) }
             v.on_key(.Char { ch: 's' }, ui.Mods { cmd: true }, .Do(.SaveIt))
         }
-        v.describe(0, if what.is_empty() { text } else { what })
+        v.describe(0, if options.label.is_empty() { text } else { options.label })
     }
 }
 
@@ -152,9 +158,9 @@ fn sheet_view(mut v: ui.View<Msg>, s: App, p: Palette) {
                 let next = if more == 0 { "" } else if more == 1 { " One more page after this." } else { " $more more pages after this." }
                 say(mut v, "Without saving, what you wrote is lost.$next", 74.0, 54.0, w - 98.0, 22.0, 13.0, LABEL, p.soft)
                 place(mut v, "drop", 24.0, 24.0, 40.0, 46.0) { mut v => v.canvas_static("shape", ui.Size { w: 40.0, h: 46.0 }) { mut c => drop_shape(mut c, 0.0, 2.0, 40.0, p.red) } }
-                word_button(mut v, "save", w - 24.0 - 88.0, h - 54.0, 88.0, 34.0, "Save", p, true, .Do(.SaveIt), true)
-                word_button(mut v, "lose", w - 24.0 - 88.0 - 10.0 - 106.0, h - 54.0, 106.0, 34.0, "Don't save", p, false, .Do(.DropIt), true)
-                word_button(mut v, "stay", w - 24.0 - 88.0 - 20.0 - 106.0 - 84.0, h - 54.0, 84.0, 34.0, "Cancel", p, false, .Do(.Dismiss), true)
+                word_button(mut v, "save", w - 24.0 - 88.0, h - 54.0, 88.0, 34.0, "Save", p, .Do(.SaveIt), ButtonOptions { strong: true, sheet: true })
+                word_button(mut v, "lose", w - 24.0 - 88.0 - 10.0 - 106.0, h - 54.0, 106.0, 34.0, "Don't save", p, .Do(.DropIt), ButtonOptions { sheet: true })
+                word_button(mut v, "stay", w - 24.0 - 88.0 - 20.0 - 106.0 - 84.0, h - 54.0, 84.0, 34.0, "Cancel", p, .Do(.Dismiss), ButtonOptions { sheet: true })
             }
         }
     }

@@ -90,7 +90,7 @@ fn App.answer(mut s: App, mut m: Meter, mut sh: ui.Window, ask: Ask, lines: Line
             } }
             if picked is .Some(paths) { for path in paths { s.open(path) } }
         }
-        .Save { id, again, shut } => s.save(mut m, id, again, shut)
+        .Save(request) => s.save(mut m, request)
         .Clip(text) => if !sh.clipboard_write(text) { s.say_so("The clipboard is busy") }
         .Paste => if sh.clipboard_read() is .Some(text) {
             let i = s.tab
@@ -109,10 +109,11 @@ fn App.answer(mut s: App, mut m: Meter, mut sh: ui.Window, ask: Ask, lines: Line
     true
 }
 
-fn App.save(mut s: App, mut m: Meter, id: u64, again: bool, shut: bool) needs { ui.desktop.Host, ui.WindowHost, std.sys.Fs } {
+fn App.save(mut s: App, mut m: Meter, request: SaveRequest) needs { ui.desktop.Host, ui.WindowHost, std.sys.Fs } {
+    let id = request.id
     let .Some(i) = s.tab_of(id) else { return }
     let path = s.docs[i].path.clone()
-    if again || path.is_empty() {
+    if request.choose_path || path.is_empty() {
         let folder: Option<str> = if path.is_empty() { if s.recents.is_empty() { .None } else { .Some(folder_of(s.recents[0])) } } else { .Some(folder_of(path)) }
         let name = if path.is_empty() { "${title_from(s.docs[i])}.md" } else { s.docs[i].name.clone() }
         let picked = ui.desktop.save_file(ui.desktop.SaveFileOptions { title: .Some("Save as"), directory: move folder, default_name: .Some(move name) }) catch { e => {
@@ -144,7 +145,7 @@ fn App.save(mut s: App, mut m: Meter, id: u64, again: bool, shut: bool) needs { 
     let mark = s.marks.find_index { t => t.id == id }
     if mark is .Some(k) { s.marks[k].fell = 0.0; s.marks[k].drop = Spring {} }
     s.stale = true
-    if shut {
+    if request.close {
         let was = s.sheet
         s.sheet = .None
         if was == .Quit { s.quit() } else { s.close(id, true) }
@@ -357,8 +358,8 @@ fn window(mut s: App, lines: Lines) -> u8 needs { ui.WindowHost, ui.desktop.Host
 
 /// `path` from the start of its drive. Another window may be asked to open it, and that has a folder of its own.
 fn whole_path(path: str) -> str needs { std.sys.Fs } {
-    let real = std.sys.Fs.resolve(path) catch { std.sys.IoError { .. } => "" }
-    if !real.is_empty() { return real }
+    let resolved = try std.sys.Fs.resolve(path)
+    if move resolved is .Ok(real) && !real.is_empty() { return real }
     let here = std.sys.Fs.resolve(".") catch { std.sys.IoError { .. } => return path.clone() }
     std.path.normalize_in(.Windows, std.path.join_in(.Windows, here, path))
 }

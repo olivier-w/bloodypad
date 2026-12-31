@@ -47,6 +47,7 @@ pub struct Bit {
     pub look: Look
 }
 
+@derive(Copy)
 pub struct Row {
     pub from: u64
     pub to: u64
@@ -147,6 +148,7 @@ fn Meter.measure(mut m: Meter, line: [u8], from: u64, to: u64, look: Look, mut a
     }
 }
 
+@derive(Copy)
 struct Seg {
     from: u64
     to: u64

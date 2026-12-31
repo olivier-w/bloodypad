@@ -3,7 +3,7 @@ Package {
     name: "bloodypad"
     version: "0.1.0"
     entry: "bloodypad.main"
-    toolchain: "0.0.26"
+    toolchain: "0.0.29"
     caps: [.Env, .Fs, .Stdio, .Clock, .Scheduler]
     deps: [
         Dep { name: "syntax", source: .Blood }
@@ -17,12 +17,13 @@ Package {
     }
     ffi: Ffi {
         symbols: ["pad_*"]
-        windows: Link {
+        links: [Link {
+            target: "windows"
             c_sources: ["window.c"]
             c_flags: ["-DUNICODE", "-D_UNICODE", "-DCOBJMACROS", "-Wall", "-Wextra"]
             libs: ["kernel32", "user32", "gdi32", "dwmapi", "comctl32", "ole32", "shell32", "advapi32", "uuid"]
             // No console window behind the app.
             ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"]
-        }
+        }]
     }
 }

@@ -61,7 +61,7 @@ test "words and characters" {
     assert d.beside(eol + 2, false) == eol
     assert d.beside(eol, false) == eol - 2
     d.go(eol + 2, false)
-    d.erase(false, false)
+    d.erase(.Left)
     assert d.text.lines() == 1
 }
 
@@ -135,7 +135,7 @@ test "random editing can always be undone" {
         let r = seed >> 35
         d.go((r >> 5) % (d.text.len() + 1), r % 3 == 0)
         match r % 11 {
-            0 => d.erase(round % 2 == 0, false, round + 1), 1 => d.erase(true, true), 2 => d.new_line(), 3 => d.indent(false), 4 => d.indent(true)
+            0 => d.erase(if round % 2 == 0 { .Right } else { .Left }, round + 1), 1 => d.erase(.WordRight), 2 => d.new_line(), 3 => d.indent(false), 4 => d.indent(true)
             5 => d.wrap_in("*"), 6 => d.shift_lines(true), 7 => d.shift_lines(false), 8 => d.take_back(), 9 => d.insert("né", round), _ => d.insert("x", round)
         }
     }
@@ -189,7 +189,7 @@ test "code blocks are not lists" {
     d.new_line()
     assert look(d) == "```\n- one\n|\n```"
     let b = doc("```\n- |\n```", "a.md")
-    b.erase(false, false)
+    b.erase(.Left)
     assert look(b) == "```\n-|\n```"
 }
 
@@ -253,17 +253,17 @@ test "undo comes back to what was saved" {
 
 test "backspaces are undone together" {
     let d = doc("one two|", "a.txt")
-    for t in 1..4u64 { d.erase(false, false, t) }
+    for t in 1..4u64 { d.erase(.Left, t) }
     assert look(d) == "one |"
-    d.erase(false, false, 9_000_000_000)
+    d.erase(.Left, 9_000_000_000)
     assert look(d) == "one|"
     d.take_back()
     assert look(d) == "one |"
     d.take_back()
     assert look(d) == "one two|" && !d.dirty()
     let f = doc("|abc", "a.txt")
-    f.erase(true, false, 1)
-    f.erase(true, false, 2)
+    f.erase(.Right, 1)
+    f.erase(.Right, 2)
     assert look(f) == "|c"
     f.take_back()
     assert look(f) == "|abc"
@@ -288,15 +288,15 @@ test "makefiles want tabs" {
 
 test "backspace takes a step of indentation" {
     let d = doc("if x:\n         |y", "a.py")
-    d.erase(false, false)
+    d.erase(.Left)
     assert look(d) == "if x:\n        |y"
-    d.erase(false, false)
+    d.erase(.Left)
     assert look(d) == "if x:\n    |y"
     let t = doc("    |y", "a.txt")
-    t.erase(false, false)
+    t.erase(.Left)
     assert look(t) == "   |y"
     let w = doc("a   |y", "a.py")
-    w.erase(false, false)
+    w.erase(.Left)
     assert look(w) == "a  |y"
 }
 

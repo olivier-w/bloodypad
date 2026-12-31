@@ -205,7 +205,6 @@ pub fn Doc.line_numbered(d: Doc, n: u64) -> u64 {
 
 const STRIDE: u64 = 128
 
-@derive(Copy)
 pub struct Flow {
     pub lexer: syntax.Lexer
     /// The character that will close the code block we are in, or 0 outside of one.
@@ -281,17 +280,17 @@ pub fn Doc.flow_at(mut d: Doc, line: u64) -> Flow {
     if d.flows.is_empty() { d.flows.push(Flow { lexer: syntax.start(d.lang) }) }
     let want = line / STRIDE
     if want > d.flows.len() + 300 {
-        let f = d.flows[0]
+        let f = d.flows[0].clone()
         for i in line - STRIDE..line { let _ = f.step(d.line_text(i), dressed, mut spans) }
         return f
     }
     while d.flows.len() <= want {
-        let f = d.flows[d.flows.len() - 1]
+        let f = d.flows[d.flows.len() - 1].clone()
         let from = (d.flows.len() - 1) * STRIDE
         for i in from..from + STRIDE { let _ = f.step(d.line_text(i), dressed, mut spans) }
-        d.flows.push(f)
+        d.flows.push(move f)
     }
-    let f = d.flows[want]
+    let f = d.flows[want].clone()
     for i in want * STRIDE..line { let _ = f.step(d.line_text(i), dressed, mut spans) }
     f
 }

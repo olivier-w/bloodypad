@@ -121,6 +121,7 @@ pub fn fence_of(line: [u8]) -> Option<(u8, u64, u64)> {
     .Some((c, j - i, j))
 }
 
+@derive(Copy)
 struct Delim { at: u64, count: u64, ch: u8 }
 
 fn wordy(b: u8) -> bool { b >= 0x80 || std.text.is_ascii_alnum(b) }

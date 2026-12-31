@@ -91,19 +91,19 @@ fn App.sift(mut s: App) {
     for k in 1..s.docs.len() + 1 {
         let d = s.docs[(s.tab + k) % s.docs.len()]
         if d.blank() || (k == s.docs.len() && want.is_empty()) { if !d.path.is_empty() { seen.push(std.text.ascii_lower_str(d.path)) }; continue }
-        s.consider(mut items, want, d.path, d.name, "Open", .Tab(d.id), 8)
+        s.consider(mut items, want, .Tab(d.id), d.path, d.name)
         if !d.path.is_empty() { seen.push(std.text.ascii_lower_str(d.path)) }
     }
     for k in 0..s.recents.len() {
         let low = std.text.ascii_lower_str(s.recents[k])
         if seen.contains(low) { continue }
-        s.consider(mut items, want, s.recents[k], last_part(s.recents[k]), folder_of(s.recents[k]), .Recent, 6)
+        s.consider(mut items, want, .Recent, s.recents[k], last_part(s.recents[k]))
         seen.push(move low)
     }
     for k in 0..s.quick.names.len() {
         let path = if s.quick.folder.ends_with("\\") { "${s.quick.folder}${s.quick.names[k]}" } else { "${s.quick.folder}\\${s.quick.names[k]}" }
         if seen.contains(std.text.ascii_lower_str(path)) { continue }
-        s.consider(mut items, want, path, s.quick.names[k], s.quick.folder, .Folder, 0)
+        s.consider(mut items, want, .Folder, path, s.quick.names[k])
     }
     if !want.is_empty() { items.sort_by { a, b => if b.score < a.score { std.Ordering.Less } else if b.score > a.score { std.Ordering.Greater } else { std.Ordering.Equal } } }
     if want.len() > 2 && (want.byte(1) == ':' || want.starts_with("\\\\")) {
@@ -119,12 +119,18 @@ fn App.sift(mut s: App) {
     s.quick.items = move items
 }
 
-fn App.consider(s: App, mut items: Vec<Item>, want: str, path: str, name: str, place: str, source: Source, bonus: i64) {
-    let score = bonus
+fn App.consider(s: App, mut items: Vec<Item>, want: str, source: Source, path: str, name: str) {
+    let score: i64 = 0
     if !want.is_empty() {
         if fit_of(name, want) is .Some(n) { score += n + 20 } else if fit_of(path, want) is .Some(n) { score += n / 3 } else { return }
     }
-    items.push(Item { path: path.clone(), name: name.clone(), place: place.clone(), source, score })
+    let (place, bonus) = match source {
+        .Tab(_) => ("Open", 8i64)
+        .Recent => (folder_of(path), 6i64)
+        .Folder => (s.quick.folder.clone(), 0i64)
+        _ => { return }
+    }
+    items.push(Item { path: path.clone(), name: name.clone(), place: move place, source, score: score + bonus })
 }
 
 /// Makes row `k` the pick, scrolling the list to it.

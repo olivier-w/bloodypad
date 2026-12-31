@@ -71,6 +71,25 @@ test "a page is named after its first words" {
     assert title_from(with_text("- - -\n").docs[0]) == "Untitled"
 }
 
+test "save requests keep the file choice and close action separate" {
+    provide { ui.WindowHost } {
+        let s = with_text("one")
+        s.docs[0].named("a.txt")
+        told(mut s, .Type("x"))
+        told(mut s, .Do(.Save))
+        told(mut s, .Do(.SaveAs))
+        s.docs[0].lossy = true
+        told(mut s, .Do(.Save))
+        told(mut s, .Do(.Close))
+        told(mut s, .Do(.SaveIt))
+        assert s.asks.len() == 4
+        assert match s.asks[0] { .Save(r) => r.id == 1 && !r.choose_path && !r.close, _ => false }
+        assert match s.asks[1] { .Save(r) => r.choose_path && !r.close, _ => false }
+        assert match s.asks[2] { .Save(r) => r.choose_path && !r.close, _ => false }
+        assert match s.asks[3] { .Save(r) => r.id == 1 && r.choose_path && r.close, _ => false }
+    }
+}
+
 test "staying after all keeps every page unsaved" {
     provide { ui.WindowHost } {
         let s = with_text("one")
@@ -147,7 +166,7 @@ test "finding the next one after the bar is closed" {
         told(mut s, .Do(.FindNext))
         assert s.docs[0].from() == 2 && s.docs[0].to() == 5
         told(mut s, .Do(.SelectAll))
-        told(mut s, .Erase { forward: false, word: false })
+        told(mut s, .Erase(.Left))
         told(mut s, .Do(.FindNext))
         assert s.docs[0].to() == 0
     }
@@ -213,7 +232,7 @@ test "typing under a question does nothing" {
         told(mut s, .Do(.Close))
         told(mut s, .Type("y"))
         told(mut s, .Enter)
-        told(mut s, .Erase { forward: true, word: false })
+        told(mut s, .Erase(.Right))
         assert std.text.from_utf8_lossy(s.docs[0].text.whole()) == "xone" && s.sheet == .Close(1)
     }
 }
@@ -500,7 +519,7 @@ test "web addresses in any file" {
             let m = Meter { host: 0 }
             s.refresh(mut m)
             let at = s.page.spot(s.docs[0], 2) ?? Spot { x: 0.0, y: 0.0, h: 0.0 }
-            told(mut s, .Press { x: at.x, y: at.y + 4.0, clicks: 1, extend: false, follow: true })
+            told(mut s, .Press { x: at.x, y: at.y + 4.0, clicks: 1, mods: ui.Mods { cmd: true } })
             assert s.asks.len() == asks
         }
     }
@@ -526,6 +545,19 @@ test "closed files come back in turn" {
 test "keys that scroll" {
     assert match typed_key(.Down, ui.Mods { cmd: true }) { .Some(.Wheel { dy, .. }) => dy > 0.0, _ => false }
     assert match typed_key(.Down, ui.Mods {}) { .Some(.Go { way, .. }) => way == .Down, _ => false }
+}
+
+test "Ctrl deletes words and Shift+Delete cuts" {
+    provide { ui.WindowHost } {
+        let s = with_text("one two")
+        s.docs[0].go(4, false)
+        told(mut s, typed_key(.Backspace, ui.Mods { cmd: true }) ?? .Do(.Dismiss))
+        assert look(s.docs[0]) == "|two"
+        told(mut s, .Do(.Undo))
+        told(mut s, typed_key(.Delete, ui.Mods { cmd: true }) ?? .Do(.Dismiss))
+        assert look(s.docs[0]) == "one |"
+        assert match typed_key(.Delete, ui.Mods { shift: true }) { .Some(.Do(a)) => a == .Cut, _ => false }
+    }
 }
 
 test "Ctrl+Alt types letters" {
