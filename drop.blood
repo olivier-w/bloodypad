@@ -1,0 +1,208 @@
+/// OLE file drops. Windows calls the IDropTarget on the window's UI thread.
+namespace bloodypad
+
+@derive(Copy)
+@repr(C, nopad)
+priv struct DropCallback { priv tag: u8 }
+
+// FORMATETC for CF_HDROP, DVASPECT_CONTENT, TYMED_HGLOBAL.
+@repr(C) @derive(Copy)
+priv struct FileFormat {
+    format: u16 = 15
+    device: u64 = 0
+    aspect: u32 = 1
+    index: i32 = -1
+    medium: u32 = 1
+}
+
+@repr(C) @derive(Copy)
+priv struct Medium { kind: u32 = 0, data: u64 = 0, release: u64 = 0 }
+
+extern service Ole {
+    fn init(reserved: u64) -> i32 = "OleInitialize"
+    fn finish() = "OleUninitialize"
+    fn register(hwnd: u64, target: u64) -> i32 = "RegisterDragDrop"
+    fn revoke(hwnd: u64) -> i32 = "RevokeDragDrop"
+    fn alloc(flags: u32, size: u64) -> u64 = "LocalAlloc"
+    fn free(addr: u64) -> u64 = "LocalFree"
+    fn foreground(hwnd: u64) -> i32 = "SetForegroundWindow"
+    fn file(drop: u64, index: u32, @ptr mut name: [u16], capacity: u32) -> u32 = "DragQueryFileW"
+    fn clear(mut storage: Medium) = "ReleaseStgMedium"
+    @indirect fn supports(fp: u64, obj: u64, format: FileFormat) -> i32
+    @indirect fn fetch(fp: u64, obj: u64, format: FileFormat, mut storage: Medium) -> i32
+    @c_symbol("pad_drag_query")
+    fn query() -> std.ffi.CFn<DropCallback>
+    @c_symbol("pad_drag_add")
+    fn add() -> std.ffi.CFn<DropCallback>
+    @c_symbol("pad_drag_release")
+    fn release() -> std.ffi.CFn<DropCallback>
+    @c_symbol("pad_drag_enter")
+    fn enter() -> std.ffi.CFn<DropCallback>
+    @c_symbol("pad_drag_over")
+    fn over() -> std.ffi.CFn<DropCallback>
+    @c_symbol("pad_drag_leave")
+    fn leave() -> std.ffi.CFn<DropCallback>
+    @c_symbol("pad_drag_drop")
+    fn drop_files() -> std.ffi.CFn<DropCallback>
+}
+
+// A fixed address for the lifetime of the COM object. The first three words
+// hold the vtable pointer, window state handle, and reference count.
+// The remaining seven words are the IDropTarget vtable in Windows ABI order.
+fn new_target(state: u64) -> u64 needs { Ole, std.Unsafe } {
+    let obj = Ole.alloc(0x40, 80)
+    if obj == 0 { return 0 }
+    let table = std.ffi.MutPtr.from_raw<u64>(obj)
+    table.write_at(0, obj + 24)
+    table.write_at(1, state)
+    table.write_at(2, 1)
+    table.write_at(3, Ole.query().raw())
+    table.write_at(4, Ole.add().raw())
+    table.write_at(5, Ole.release().raw())
+    table.write_at(6, Ole.enter().raw())
+    table.write_at(7, Ole.over().raw())
+    table.write_at(8, Ole.leave().raw())
+    table.write_at(9, Ole.drop_files().raw())
+    obj
+}
+
+@c_fn("pad_drag_add")
+priv fn drag_add(obj: u64) -> u32 {
+    provide { std.Unsafe } {
+        let count = std.ffi.Ptr.from_raw<u32>(obj + 16).read() + 1
+        std.ffi.MutPtr.from_raw<u32>(obj + 16).write(count)
+        count
+    }
+}
+
+@c_fn("pad_drag_release")
+priv fn drag_release(obj: u64) -> u32 {
+    provide { std.Unsafe, Ole } { release_target(obj) }
+}
+
+priv fn release_target(obj: u64) -> u32 needs { std.Unsafe, Ole } {
+    let count = std.ffi.Ptr.from_raw<u32>(obj + 16).read() - 1
+    if count == 0 { let _ = Ole.free(obj) }
+    else { std.ffi.MutPtr.from_raw<u32>(obj + 16).write(count) }
+    count
+}
+
+@c_fn("pad_drag_query")
+priv fn drag_query(obj: u64, iid: u64, out: u64) -> i32 {
+    provide { std.Unsafe } {
+        if out == 0 || iid == 0 { return -2147467261 } // E_POINTER
+        let result = std.ffi.MutPtr.from_raw<u64>(out)
+        // A GUID only requires four-byte alignment. IUnknown and IDropTarget
+        // differ in the first word and share the suffix 0000-0000-C000-000000000046.
+        let guid = std.ffi.Ptr.from_raw<u32>(iid)
+        let first = guid.read()
+        if (first == 0 || first == 0x122) && guid.read_at(1) == 0 && guid.read_at(2) == 0xC0 && guid.read_at(3) == 0x4600_0000 {
+            let _ = drag_add(obj)
+            result.write(obj)
+            return 0
+        }
+        result.write(0)
+        -2147467262 // E_NOINTERFACE
+    }
+}
+
+priv fn data_method(data: u64, slot: u64) -> u64 needs { std.Unsafe } {
+    let table = std.ffi.Ptr.from_raw<u64>(data).read()
+    std.ffi.Ptr.from_raw<u64>(table).read_at(slot)
+}
+
+priv fn target_state(obj: u64) -> u64 needs { std.Unsafe } {
+    std.ffi.Ptr.from_raw<u64>(obj).read_at(1)
+}
+
+priv fn drag_effect(files: bool, allowed: u32) -> u32 {
+    if !files { return 0 }
+    // Prefer copy, permit a link, never let the source delete the files.
+    if allowed & 1 != 0 { 1 } else { allowed & 4 }
+}
+
+priv fn set_drag(state: u64, files: bool) {
+    let _ = std.hot.try_with_box_mut<WindowState, ()>(state, { mut s => s.drag = files })
+}
+
+priv fn effect_for(state: u64, effect: u64) -> u32 needs { std.Unsafe } {
+    let files = std.hot.try_with_box<WindowState, bool>(state, { s => s.drag }) ?? false
+    drag_effect(files, std.ffi.Ptr.from_raw<u32>(effect).read())
+}
+
+@c_fn("pad_drag_enter")
+priv fn drag_enter(obj: u64, data: u64, _keys: u32, _point: u64, effect: u64) -> i32 {
+    provide { std.Unsafe, Ole } {
+        let state = target_state(obj)
+        let files = data != 0 && Ole.supports(data_method(data, 5), data, FileFormat {}) == 0
+        set_drag(state, files)
+        std.ffi.MutPtr.from_raw<u32>(effect).write(effect_for(state, effect))
+        0
+    }
+}
+
+@c_fn("pad_drag_over")
+priv fn drag_over(obj: u64, _keys: u32, _point: u64, effect: u64) -> i32 {
+    provide { std.Unsafe } {
+        std.ffi.MutPtr.from_raw<u32>(effect).write(effect_for(target_state(obj), effect))
+        0
+    }
+}
+
+@c_fn("pad_drag_leave")
+priv fn drag_leave(obj: u64) -> i32 {
+    provide { std.Unsafe } { set_drag(target_state(obj), false) }
+    0
+}
+
+priv fn dropped_paths(drop: u64) -> str needs { Ole } {
+    // One buffer for all files, large enough for an extended Windows path.
+    let name = Vec.filled<u16>(32768, 0)
+    let count = Ole.file(drop, 0xFFFF_FFFF, mut name, 0)
+    let paths = ""
+    let i: u32 = 0
+    while i < count {
+        if Ole.file(drop, i, mut name, 32768) != 0 {
+            let n: u64 = 0
+            while n < name.len() && name[n] != 0 { n += 1 }
+            paths.push(std.utf16.utf16_to_utf8_lossy(name.view_of()[0..n]))
+            paths.push("\n")
+        }
+        i += 1
+    }
+    paths
+}
+
+@c_fn("pad_drag_drop")
+priv fn drag_drop(obj: u64, data: u64, _keys: u32, _point: u64, effect: u64) -> i32 {
+    provide { std.Unsafe, Ole } {
+        let state = target_state(obj)
+        let done = effect_for(state, effect)
+        set_drag(state, false)
+        let result = std.ffi.MutPtr.from_raw<u32>(effect)
+        result.write(0)
+        let got = Medium {}
+        if data == 0 || Ole.fetch(data_method(data, 3), data, FileFormat {}, mut got) != 0 { return 0 }
+        defer Ole.clear(mut got)
+        if got.kind != 1 || got.data == 0 { return 0 }
+        let hwnd = receive_paths(state, dropped_paths(got.data))
+        if hwnd != 0 { let _ = Ole.foreground(hwnd) }
+        result.write(done)
+        0
+    }
+}
+
+fn accept_drops(hwnd: u64, state: u64) -> bool needs { Ole, std.Unsafe } {
+    if hwnd == 0 || Ole.init(0) < 0 { return false }
+    let obj = new_target(state)
+    let registered = obj != 0 && Ole.register(hwnd, obj) == 0
+    // RegisterDragDrop holds its own reference until RevokeDragDrop.
+    if obj != 0 { let _ = release_target(obj) }
+    if !registered { Ole.finish() }
+    registered
+}
+
+fn stop_drops(hwnd: u64) needs { Ole } {
+    let _ = Ole.revoke(hwnd)
+    Ole.finish()
+}

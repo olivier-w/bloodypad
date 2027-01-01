@@ -1,24 +1,6 @@
 /// Bloodypad's window: takes in keys, files and time, and keeps the page up to date.
 namespace bloodypad
 
-/// The helpers in `window.c`.
-pub extern service Pane {
-    fn claim(paths: [u8]) -> i32 = "pad_claim"
-    fn frame(host: u64, w: i32, h: i32, dark: i32) -> i32 = "pad_frame"
-    fn unframe() = "pad_unframe"
-    fn controls(@ptr xywh: [f32], count: i32) = "pad_controls"
-    fn window(action: i32) = "pad_window"
-    fn maximized() -> i32 = "pad_maximized"
-    fn events() -> u32 = "pad_events"
-    fn take(mut out: [u8]) -> u64 = "pad_take"
-    fn drag(mut x: f32, mut y: f32) -> i32 = "pad_drag"
-    fn dark() -> i32 = "pad_dark"
-    fn motion() -> i32 = "pad_motion"
-    fn hold(why: [u8]) = "pad_hold"
-    @c_symbol("pad_resized")
-    fn resized() -> std.ffi.CFn<ui.LiveEventCAbi>
-}
-
 const CLOSING: u32 = 1
 const SETTINGS: u32 = 2
 const ACTIVE: u32 = 4
@@ -102,8 +84,8 @@ fn App.answer(mut s: App, mut m: Meter, mut sh: ui.Window, ask: Ask, lines: Line
         .Browse(url) => ui.desktop.open_url(url) catch { e => { s.say_so("The link didn't open ($e)") } }
         .Reveal(path) => ui.desktop.reveal_file(path) catch { e => { s.say_so("Explorer didn't open ($e)") } }
         .Remember => s.keep_memory()
-        .Minimize => Pane.window(0)
-        .Maximize => Pane.window(1)
+        .Minimize => { let _ = Pane.show(Pane.hwnd(sh.host_handle()), SW_MINIMIZE) }
+        .Maximize => toggle_maximized(Pane.hwnd(sh.host_handle()))
         .Quit => return false
     }
     true
@@ -171,15 +153,8 @@ fn title_from(d: Doc) -> str {
 }
 
 /// Opens every path that was dropped here or handed over by another start.
-fn App.take_paths(mut s: App) -> bool needs { Pane } {
-    let buf: Vec<u8> = Vec.filled(4096, 0)
-    let n = Pane.take(mut buf.slice_mut(0, 4096))
-    if n == 0 { return false }
-    if n > 4096 {
-        buf = Vec.filled(n, 0)
-        n = Pane.take(mut buf.slice_mut(0, n))
-    }
-    let text = std.text.from_utf8_lossy(buf.view_range(0, n))
+fn App.take_paths(mut s: App, text: str) -> bool {
+    if text.is_empty() { return false }
     let at: u64 = 0
     while at < text.len() {
         let end = std.bytes.find_byte(text, at, text.len(), '\n')
@@ -232,7 +207,7 @@ fn Live.redraw(mut l: Live, ev: ui.engine.HostEvent) needs { ui.WindowHost, Pane
     let size = l.scene.vp()
     l.s.w = size.w
     l.s.h = size.h
-    l.s.maximized = Pane.maximized() != 0
+    l.s.maximized = Pane.zoomed(Pane.hwnd(l.sh.host_handle())) != 0
     let m = std.mem.replace(mut l.s.meter, Meter { host: 0 })
     l.s.refresh(mut m)
     l.s.meter = move m
@@ -263,21 +238,23 @@ fn wait_for(mut s: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, id: u64, ms
     n
 }
 
-fn window(mut s: App, lines: Lines) -> u8 needs { ui.WindowHost, ui.desktop.Host, Pane, std.sys.Fs, std.sys.Env } {
+fn window(mut s: App, lines: Lines, state: u64) -> u8 needs { ui.WindowHost, ui.desktop.Host, Pane, Ole, std.Unsafe, std.sys.Fs, std.sys.Env } {
     s.w = s.own_w
     s.h = s.own_h
-    s.system_dark = Pane.dark() != 0
+    s.system_dark = system_dark()
     s.shade = Spring.at(if s.dark() { 1.0 } else { 0.0 })
     let sh = ui.Window.open(s.w, s.h, "Bloodypad", if s.dark() { .Dark } else { .Light }, .Standard { min_w_pt: 480.0, min_h_pt: 320.0 })
     if !sh.is_open() { return 10 }
     defer sh.close()
     fonts(mut sh)
-    let _ = Pane.frame(sh.host_handle(), s.w.to_i32(), s.h.to_i32(), if s.dark() { 1 } else { 0 })
-    defer Pane.unframe()
-    if s.maximized { Pane.window(1) }
+    let hwnd = Pane.hwnd(sh.host_handle())
+    let framed = install_frame(hwnd, s.w.to_i32(), s.h.to_i32(), s.dark(), state)
+    let drops = framed && accept_drops(hwnd, state)
+    defer { if drops { stop_drops(hwnd) } }
+    if s.maximized { let _ = Pane.show(hwnd, SW_MAXIMIZE) }
     s.meter = Meter { host: sh.host_handle() }
     let scene = ui.Scene.open<Msg>(4096, s.w, s.h)
-    s.still = Pane.motion() == 0
+    s.still = !animations_enabled()
     if s.still { scene.prefer(.Reduced) }
     let ev = Vec.filled<ui.engine.HostEvent>(32, ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 })
     let box = std.hot.box_new<Vec<Live>>([])
@@ -298,22 +275,20 @@ fn window(mut s: App, lines: Lines) -> u8 needs { ui.WindowHost, ui.desktop.Host
             if !s.answer(mut m, mut sh, ask, lines) { return 0 }
             scene.invalidate()
         }
-        if s.take_paths() { scene.invalidate() }
-        let happened = Pane.events()
+        let batch = pending(state)
+        if s.take_paths(batch.paths) { scene.invalidate() }
+        let happened = batch.events
         if happened & CLOSING != 0 { s.quit(); scene.invalidate() }
         if happened & SETTINGS != 0 {
-            s.system_dark = Pane.dark() != 0
-            s.still = Pane.motion() == 0
+            s.system_dark = system_dark()
+            s.still = !animations_enabled()
             scene.prefer(if s.still { .Reduced } else { .Full })
             scene.invalidate()
         }
         if happened & ACTIVE != 0 { s.active = true; s.calm = 0.0; s.check_disk(); scene.invalidate() }
         if happened & INACTIVE != 0 { s.active = false; s.over = false; scene.invalidate() }
-        let drag_x: f32 = 0.0
-        let drag_y: f32 = 0.0
-        let drag = Pane.drag(mut drag_x, mut drag_y) != 0
-        if drag != s.drag { s.drag = drag; scene.invalidate() }
-        let big = Pane.maximized() != 0
+        if batch.drag != s.drag { s.drag = batch.drag; scene.invalidate() }
+        let big = Pane.zoomed(hwnd) != 0
         if big != s.maximized { s.maximized = big; s.stale = true }
 
         let size = scene.vp()
@@ -337,9 +312,7 @@ fn window(mut s: App, lines: Lines) -> u8 needs { ui.WindowHost, ui.desktop.Host
         let named = s.title()
         if named != title { let _ = sh.set_title(named); title = move named }
         let unsaved = s.docs.any { d => d.dirty() }
-        Pane.hold(if unsaved { "Some pages are not saved yet" } else { "" })
-        let rects = s.controls()
-        Pane.controls(rects.view_of(), (rects.len() / 4).to_i32())
+        update_frame(state, s.docs.len(), unsaved)
         let want: ui.PointerCursor = if s.over && !s.quick.open && s.sheet == .None { .Text } else { .Default }
         if want != cursor { cursor = want; let _ = sh.set_cursor(want) }
         if s.caret_at is .Some(at) { let _ = sh.set_ime_cursor(ui.ImeCursor { x: at.x, y: at.y + STRIP, w: 2.0, h: at.h, sel_start: 0, sel_end: 0, active: 1, pad: 0 }) }
@@ -365,16 +338,20 @@ fn whole_path(path: str) -> str needs { std.sys.Fs } {
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, Pane, ui.WindowHost, ui.desktop.Host.Live, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.Unsafe, Pane, Mail, Ole, ui.WindowHost, ui.desktop.Host.Live, std.tasks.PoolTasks } {
         let args = std.os.args()
         let shot = args.contains("--capture")
         let paths: Vec<str> = []
         for a in args { if !a.starts_with("--") { paths.push(whole_path(a)) } }
-        if !shot && !args.contains("--new-window") {
+        let state = std.hot.box_new(WindowState {})
+        defer { let _ = std.hot.try_box_drop<WindowState>(state) }
+        let inbox = if !shot && !args.contains("--new-window") {
             let all = ""
             for p in paths { all.push("$p\n") }
-            if Pane.claim(all) != 0 { return 0 }
-        }
+            claim_inbox(all, state)
+        } else { Inbox {} }
+        defer close_inbox(inbox)
+        if inbox.sent { return 0 }
         let lines = Lines { jobs: std.sync.Channel.new<Job>(0), found: std.sync.Channel.new<Found>(0) }
         let code: u8 = 0
         scope {
@@ -390,7 +367,7 @@ pub fn main() -> u8 {
                     let asks = std.mem.take(mut s.asks)
                     for ask in asks { if ask is .Load { path, id } { s.due += 1; let _ = lines.jobs.send(.Read { path: path.clone(), id }) } }
                 }
-                code = window(mut s, lines)
+                code = window(mut s, lines, state)
             }
             std.sync.Channel.close(lines.jobs)
             std.sync.Channel.close(lines.found)

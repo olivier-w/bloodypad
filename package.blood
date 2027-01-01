@@ -16,12 +16,23 @@ Package {
         description: "Bloodypad"
     }
     ffi: Ffi {
-        symbols: ["pad_*"]
+        symbols: [
+            "pad_*", "@indirect", "blood_win_hwnd_for_host", "SetWindowSubclass",
+            "RemoveWindowSubclass", "DefSubclassProc", "DefWindowProcW", "ScreenToClient",
+            "GetClientRect", "InflateRect", "GetDpiForWindow", "GetSystemMetricsForDpi", "IsZoomed",
+            "ShowWindow", "SetWindowPos", "MonitorFromWindow", "GetMonitorInfoW",
+            "DwmExtendFrameIntoClientArea", "GetModuleHandleW", "GetSystemMetrics", "LoadImageW",
+            "SendMessageW", "SystemParametersInfoW", "DwmSetWindowAttribute", "RegGetValueW",
+            "ShutdownBlockReasonCreate", "ShutdownBlockReasonDestroy", "CreateMutexW", "GetLastError",
+            "CloseHandle", "FindWindowExW", "GetWindowThreadProcessId", "AllowSetForegroundWindow",
+            "SendMessageTimeoutW", "Sleep", "RegisterClassW", "CreateWindowExW", "SetWindowLongPtrW",
+            "GetWindowLongPtrW", "DestroyWindow", "UnregisterClassW", "IsIconic", "SetForegroundWindow",
+            "LocalAlloc", "LocalFree", "OleInitialize", "OleUninitialize", "RegisterDragDrop",
+            "RevokeDragDrop", "DragQueryFileW", "ReleaseStgMedium"
+        ]
         links: [Link {
             target: "windows"
-            c_sources: ["window.c"]
-            c_flags: ["-DUNICODE", "-D_UNICODE", "-DCOBJMACROS", "-Wall", "-Wextra"]
-            libs: ["kernel32", "user32", "gdi32", "dwmapi", "comctl32", "ole32", "shell32", "advapi32", "uuid"]
+            libs: ["kernel32", "user32", "gdi32", "dwmapi", "comctl32", "ole32", "shell32", "advapi32"]
             // No console window behind the app.
             ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"]
         }]

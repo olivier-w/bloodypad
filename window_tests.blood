@@ -1,0 +1,132 @@
+namespace bloodypad
+
+test "window structures have the Windows layout" {
+    assert std.mem.size_of<Point>() == 8
+    assert std.mem.size_of<Rect>() == 16
+    assert std.mem.size_of<MonitorInfo>() == 40
+    assert std.mem.size_of<Margins>() == 16
+    assert std.mem.size_of<FileFormat>() == 32
+    assert std.mem.size_of<Medium>() == 24
+    assert std.mem.size_of<MailClass>() == 72
+    assert std.mem.size_of<MailPacket>() == 24
+}
+
+test "hit coordinates are signed on screens left of or above the main screen" {
+    assert coordinate(0) == 0
+    assert coordinate(0x7FFF) == 32767
+    assert coordinate(0x8000) == -32768
+    assert coordinate(std.u64.MAX) == -1
+    let packed: u64 = 0xFFCE_FB50
+    assert coordinate(packed) == -1200
+    assert coordinate(packed >> 16) == -50
+}
+
+test "every edge and corner can resize the window" {
+    let r = Rect { right: 1180, bottom: 760 }
+    assert frame_hit(Point { x: 5, y: 3 }, r, 96, false, 1) == HTTOPLEFT
+    assert frame_hit(Point { x: 6, y: 3 }, r, 96, false, 1) == HTTOP
+    assert frame_hit(Point { x: 1174, y: 3 }, r, 96, false, 1) == HTTOPRIGHT
+    assert frame_hit(Point { x: 5, y: 4 }, r, 96, false, 1) == HTLEFT
+    assert frame_hit(Point { x: 1174, y: 4 }, r, 96, false, 1) == HTRIGHT
+    assert frame_hit(Point { x: 5, y: 754 }, r, 96, false, 1) == HTBOTTOMLEFT
+    assert frame_hit(Point { x: 6, y: 754 }, r, 96, false, 1) == HTBOTTOM
+    assert frame_hit(Point { x: 1174, y: 754 }, r, 96, false, 1) == HTBOTTOMRIGHT
+    assert frame_hit(Point { x: 1173, y: 753 }, r, 96, false, 1) == HTCLIENT
+}
+
+test "scaling preserves the drag strip, caption buttons and resize border" {
+    for dpi in [96i32, 120, 144, 168, 192, 240, 288] {
+        let r = Rect { right: 1180 * dpi / 96, bottom: 760 * dpi / 96 }
+        let buttons = r.right - 138 * dpi / 96
+        let strip = 40 * dpi / 96
+        let edge = 6 * dpi / 96
+        assert frame_hit(Point { x: buttons - 1, y: strip - 1 }, r, dpi, false, 1) == HTCAPTION
+        assert frame_hit(Point { x: buttons, y: strip - 1 }, r, dpi, false, 1) == HTCLIENT
+        assert frame_hit(Point { x: buttons - 1, y: strip }, r, dpi, false, 1) == HTCLIENT
+        assert frame_hit(Point { x: edge - 1, y: strip }, r, dpi, false, 1) == HTLEFT
+        assert frame_hit(Point { x: edge, y: strip }, r, dpi, false, 1) == HTCLIENT
+        assert frame_hit(Point { x: 0, y: 0 }, r, dpi, true, 1) == HTCAPTION
+        assert frame_hit(Point { x: r.right - 1, y: 0 }, r, dpi, true, 1) == HTCLIENT
+        assert frame_hit(Point { x: 0, y: r.bottom - 1 }, r, dpi, true, 1) == HTCLIENT
+    }
+}
+
+test "the initial window fits the monitor work area" {
+    let work = Rect { left: -1920, top: 40, right: 0, bottom: 1080 }
+    let r = initial_bounds(work, 1180, 760, 96)
+    assert r.left == -1550 && r.top == 180 && r.right == -370 && r.bottom == 940
+    let scaled = initial_bounds(work, 1180, 760, 144)
+    assert scaled.left == -1845 && scaled.right == -75
+    assert scaled.top == work.top && scaled.bottom == work.bottom
+    let full = initial_bounds(work, 1180, 760, 192)
+    assert full.left == work.left && full.right == work.right
+    assert full.top == work.top && full.bottom == work.bottom
+}
+
+test "the file search, tabs and new page button take clicks in the drag strip" {
+    let r = Rect { right: 900, bottom: 600 }
+    assert frame_hit(Point { x: 9, y: 4 }, r, 96, false, 1) == HTCLIENT
+    assert frame_hit(Point { x: 38, y: 12 }, r, 96, false, 1) == HTCAPTION
+    assert frame_hit(Point { x: 44, y: 4 }, r, 96, false, 1) == HTCAPTION
+    assert frame_hit(Point { x: 44, y: 5 }, r, 96, false, 1) == HTCLIENT
+    assert frame_hit(Point { x: 277, y: 20 }, r, 96, false, 1) == HTCLIENT
+    assert frame_hit(Point { x: 278, y: 20 }, r, 96, false, 1) == HTCAPTION
+    assert frame_hit(Point { x: 278, y: 20 }, r, 96, false, 2) == HTCLIENT
+    assert frame_hit(Point { x: 645, y: 20 }, r, 96, false, 4) == HTCLIENT
+    assert frame_hit(Point { x: 646, y: 20 }, r, 96, false, 4) == HTCAPTION
+    assert frame_hit(Point { x: 646, y: 20 }, r, 96, false, 80) == HTCLIENT
+}
+
+test "a file drag only permits copy or link" {
+    assert drag_effect(false, 7) == 0
+    assert drag_effect(true, 0) == 0
+    assert drag_effect(true, 2) == 0
+    assert drag_effect(true, 6) == 4
+    assert drag_effect(true, 7) == 1
+}
+
+test "the inbox accepts an empty activation and ignores unrelated or missing data" {
+    provide { std.Unsafe } {
+        assert unpack_mail(MailPacket { tag: 0, bytes: 0, data: 0 }) == .None
+        assert unpack_mail(MailPacket { tag: INBOX_TAG, bytes: 8, data: 0 }) == .None
+        // Only the low 32 bits represent cbData. The rest are padding on Windows x64.
+        assert unpack_mail(MailPacket { tag: INBOX_TAG, bytes: 0xFFFF_FFFF_0000_0000, data: 0 }) == .Some("")
+    }
+}
+
+test "pending events and paths drain once while drag state persists" {
+    let state = std.hot.box_new(WindowState { hwnd: 7, drag: true })
+    defer { let _ = std.hot.try_box_drop<WindowState>(state) }
+    signal(state, ACTIVE)
+    signal(state, SETTINGS)
+    signal(state, ACTIVE)
+    assert receive_paths(state, "C:\\a b.md\n") == 7
+    assert receive_paths(state, "C:\\音楽.txt\n") == 7
+    let first = pending(state)
+    assert first.events == (ACTIVE | SETTINGS) && first.drag
+    assert first.paths == "C:\\a b.md\nC:\\音楽.txt\n"
+    let second = pending(state)
+    assert second.events == 0 && second.paths.is_empty() && second.drag
+}
+
+test "handoff opens paths in order and selects an existing tab without a second load" {
+    let s = fresh_app()
+    assert !s.take_paths("")
+    assert s.take_paths("C:\\a b.md\n\nD:\\Québec 音楽.txt\nc:\\A B.md\n")
+    assert s.docs.len() == 2 && s.tab == 0 && s.asks.len() == 2
+    assert s.docs[0].path == "C:\\a b.md"
+    assert s.docs[1].path == "D:\\Québec 音楽.txt"
+}
+
+test "handoff keeps paths past the old 4096 byte buffer" {
+    let state = std.hot.box_new(WindowState {})
+    defer { let _ = std.hot.try_box_drop<WindowState>(state) }
+    let a = "C:\\"
+    for _ in 0..500 { a.push("subfolder\\") }
+    a.push("🥝.md")
+    let _ = receive_paths(state, "$a\n")
+    let _ = receive_paths(state, "D:\\two.txt\n")
+    let s = fresh_app()
+    assert s.take_paths(pending(state).paths)
+    assert s.docs.len() == 2 && s.docs[0].path == a && s.docs[1].path == "D:\\two.txt"
+}

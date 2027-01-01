@@ -56,7 +56,9 @@ blood test
 | `app.blood`, `quick.blood` | What the window is doing, and what each input does to it |
 | `theme.blood`, `draw.blood`, `overlays.blood` | Colors and drawing |
 | `files.blood`, `main.blood` | Files, the window, and the loop between them |
-| `window.c` | What Blood's `ui` has no call for: the frameless window, dropped files, one instance |
+| `window.blood` | Window controls, display settings, and protection for unsaved work |
+| `drop.blood` | File drops from Windows Explorer |
+| `inbox.blood` | File transfers between Bloodypad processes |
 | `tools.blood` | `--capture OUT.png` draws a frame without a window |
 
 Theme, zoom, wrapping, the size of the window and recent files are kept in `%LOCALAPPDATA%\Bloodypad\state.txt`.

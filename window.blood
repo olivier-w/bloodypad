@@ -1,0 +1,260 @@
+/// The window owns its frame. Windows still handles dragging, snapping and resizing.
+namespace bloodypad
+
+@derive(Copy)
+@repr(C, nopad)
+struct FrameCallback { priv tag: u8 }
+
+@repr(C) @derive(Copy)
+struct Point { x: i32 = 0, y: i32 = 0 }
+
+@repr(C) @derive(Copy)
+struct Rect { left: i32 = 0, top: i32 = 0, right: i32 = 0, bottom: i32 = 0 }
+
+@repr(C) @derive(Copy)
+struct MonitorInfo {
+    size: u32 = 40
+    display: Rect = Rect {}
+    work: Rect = Rect {}
+    flags: u32 = 0
+}
+
+@repr(C) @derive(Copy)
+struct Margins { left: i32, right: i32, top: i32, bottom: i32 }
+
+pub extern service Pane {
+    fn hwnd(host: u64) -> u64 = "blood_win_hwnd_for_host"
+    @c_symbol("pad_frame_proc")
+    fn callback() -> std.ffi.CFn<FrameCallback>
+    fn install(hwnd: u64, cb: std.ffi.CFn<FrameCallback>, id: u64, data: u64) -> i32 = "SetWindowSubclass"
+    fn remove(hwnd: u64, cb: std.ffi.CFn<FrameCallback>, id: u64) -> i32 = "RemoveWindowSubclass"
+    fn next(hwnd: u64, msg: u32, wp: u64, lp: u64) -> i64 = "DefSubclassProc"
+    fn default_proc(hwnd: u64, msg: u32, wp: u64, lp: u64) -> i64 = "DefWindowProcW"
+    fn to_client(hwnd: u64, mut pt: Point) -> i32 = "ScreenToClient"
+    fn bounds(hwnd: u64, mut rect: Rect) -> i32 = "GetClientRect"
+    fn inflate(address: u64, dx: i32, dy: i32) -> i32 = "InflateRect"
+    fn dpi(hwnd: u64) -> i32 = "GetDpiForWindow"
+    fn metric_at(index: i32, dpi: i32) -> i32 = "GetSystemMetricsForDpi"
+    fn zoomed(hwnd: u64) -> i32 = "IsZoomed"
+    fn show(hwnd: u64, action: i32) -> i32 = "ShowWindow"
+    fn position(hwnd: u64, after: u64, x: i32, y: i32, w: i32, h: i32, flags: u32) -> i32 = "SetWindowPos"
+    fn nearest(hwnd: u64, fallback: u32) -> u64 = "MonitorFromWindow"
+    fn monitor(handle: u64, mut info: MonitorInfo) -> i32 = "GetMonitorInfoW"
+    fn shadow(hwnd: u64, margins: Margins) -> i32 = "DwmExtendFrameIntoClientArea"
+    fn module(name: u64) -> u64 = "GetModuleHandleW"
+    fn metric(index: i32) -> i32 = "GetSystemMetrics"
+    fn image(module: u64, resource: u64, kind: u32, w: i32, h: i32, flags: u32) -> i64 = "LoadImageW"
+    fn send(hwnd: u64, msg: u32, wp: u64, lp: i64) -> i64 = "SendMessageW"
+    fn setting(action: u32, param: u32, mut value: i32, flags: u32) -> i32 = "SystemParametersInfoW"
+    fn attribute(hwnd: u64, kind: u32, mut value: i32, size: u32) -> i32 = "DwmSetWindowAttribute"
+    fn theme(key: u64, @ptr path: [u16], @ptr name: [u16], flags: u32, kind: u64, mut value: u32, mut size: u32) -> i32 = "RegGetValueW"
+    fn block(hwnd: u64, @ptr reason: [u16]) -> i32 = "ShutdownBlockReasonCreate"
+    fn unblock(hwnd: u64) -> i32 = "ShutdownBlockReasonDestroy"
+    @c_symbol("pad_resized")
+    fn resized() -> std.ffi.CFn<ui.LiveEventCAbi>
+}
+
+const SW_MINIMIZE: i32 = 6
+const SW_MAXIMIZE: i32 = 3
+const SW_RESTORE: i32 = 9
+
+const WM_ACTIVATE: u32 = 6
+const WM_CLOSE: u32 = 0x10
+const WM_QUERYENDSESSION: u32 = 0x11
+const WM_SETTINGCHANGE: u32 = 0x1A
+const WM_NCDESTROY: u32 = 0x82
+const WM_NCCALCSIZE: u32 = 0x83
+const WM_NCHITTEST: u32 = 0x84
+const WM_NCACTIVATE: u32 = 0x86
+const WM_SETICON: u32 = 0x80
+
+const HTCLIENT: i64 = 1
+const HTCAPTION: i64 = 2
+const HTLEFT: i64 = 10
+const HTRIGHT: i64 = 11
+const HTTOP: i64 = 12
+const HTTOPLEFT: i64 = 13
+const HTTOPRIGHT: i64 = 14
+const HTBOTTOM: i64 = 15
+const HTBOTTOMLEFT: i64 = 16
+const HTBOTTOMRIGHT: i64 = 17
+
+/// Each coordinate in WM_NCHITTEST is a signed 16-bit word. A monitor can
+/// extend left of or above the origin of the Windows desktop.
+fn coordinate(word: u64) -> i32 {
+    let n: i32 = if word & 0x8000 != 0 { -1 } else { 0 }
+    let mask: u64 = 0x4000
+    while mask != 0 {
+        n = n * 2 + (if word & mask != 0 { 1 } else { 0 })
+        mask = mask >> 1
+    }
+    n
+}
+
+// These dimensions use whole points. Keep the tab limits in sync with App.tab_width.
+priv const STRIP_HEIGHT: i32 = 40
+priv const CAPTION_BUTTONS: i32 = 138
+priv const TAB_START: i32 = 44
+priv const NEW_TAB: i32 = 38
+
+priv fn strip_control(x: i32, y: i32, width: i32, tabs: u64) -> bool {
+    if tabs == 0 { return false }
+    if y >= 4 && x >= 4 && x < 38 { return true }
+    if y < 5 || x < TAB_START { return false }
+    let room = width - CAPTION_BUTTONS - TAB_START - 40 - 44 - 70
+    let offset = x - TAB_START - NEW_TAB
+    let narrow: i32 = 0
+    let wide: i32 = 0
+    for _ in 0..tabs {
+        narrow += 8
+        wide += 196
+        if offset < narrow { return true }
+    }
+    offset < std.num.min(room, wide)
+}
+
+fn frame_hit(pt: Point, area: Rect, dpi: i32, maximized: bool, tabs: u64) -> i64 {
+    if !maximized {
+        let edge = 6 * dpi / 96
+        let left = pt.x < edge
+        let right = pt.x >= area.right - edge
+        if pt.y < edge / 2 + 1 { return if left { HTTOPLEFT } else if right { HTTOPRIGHT } else { HTTOP } }
+        if pt.y >= area.bottom - edge { return if left { HTBOTTOMLEFT } else if right { HTBOTTOMRIGHT } else { HTBOTTOM } }
+        if left { return HTLEFT }
+        if right { return HTRIGHT }
+    }
+    if pt.y >= STRIP_HEIGHT * dpi / 96 || pt.x >= area.right - CAPTION_BUTTONS * dpi / 96 { return HTCLIENT }
+    if strip_control(pt.x * 96 / dpi, pt.y * 96 / dpi, area.right * 96 / dpi, tabs) { return HTCLIENT }
+    HTCAPTION
+}
+
+@c_fn("pad_frame_proc")
+fn frame_proc(hwnd: u64, msg: u32, wp: u64, lp: u64, id: u64, state: u64) -> i64 needs { Pane } {
+    if msg == WM_NCCALCSIZE && wp != 0 {
+        if Pane.zoomed(hwnd) != 0 && lp != 0 {
+            // The first RECT in NCCALCSIZE_PARAMS is the proposed client area.
+            // On maximize, inset it by the invisible Windows frame on each side.
+            let dpi = Pane.dpi(hwnd)
+            let border = Pane.metric_at(92, dpi) // SM_CXPADDEDBORDER
+            let x = Pane.metric_at(32, dpi) + border
+            let y = Pane.metric_at(33, dpi) + border
+            let _ = Pane.inflate(lp, -x, -y)
+        }
+        return 0
+    }
+    if msg == WM_NCHITTEST {
+        let pt = Point { x: coordinate(lp), y: coordinate(lp >> 16) }
+        let area = Rect {}
+        if Pane.to_client(hwnd, mut pt) != 0 && Pane.bounds(hwnd, mut area) != 0 {
+            let tabs = std.hot.try_with_box<WindowState, u64>(state, { s => s.tabs }) ?? 0
+            let dpi = Pane.dpi(hwnd)
+            if dpi > 0 { return frame_hit(pt, area, dpi, Pane.zoomed(hwnd) != 0, tabs) }
+        }
+    }
+    if msg == WM_NCACTIVATE { return Pane.default_proc(hwnd, msg, wp, std.u64.MAX) }
+    if msg == WM_CLOSE {
+        signal(state, CLOSING)
+        return 0
+    }
+    if msg == WM_QUERYENDSESSION && (std.hot.try_with_box<WindowState, bool>(state, { s => s.held }) ?? false) { return 0 }
+    if msg == WM_SETTINGCHANGE { signal(state, SETTINGS) }
+    if msg == WM_ACTIVATE { signal(state, if wp & 0xFFFF == 0 { INACTIVE } else { ACTIVE }) }
+    if msg == WM_NCDESTROY {
+        let _ = Pane.remove(hwnd, Pane.callback(), id)
+        let _ = std.hot.try_with_box_mut<WindowState, ()>(state, { mut s => s.hwnd = 0 })
+    }
+    Pane.next(hwnd, msg, wp, lp)
+}
+
+fn initial_bounds(work: Rect, w: i32, h: i32, dpi: i32) -> Rect {
+    let room_w = work.right - work.left
+    let room_h = work.bottom - work.top
+    let width = std.num.min(w * dpi / 96, room_w)
+    let height = std.num.min(h * dpi / 96, room_h)
+    let left = work.left + (room_w - width) / 2
+    let top = work.top + (room_h - height) / 2
+    Rect { left, top, right: left + width, bottom: top + height }
+}
+
+fn install_frame(hwnd: u64, w: i32, h: i32, dark: bool, state: u64) -> bool needs { Pane } {
+    if hwnd == 0 || Pane.install(hwnd, Pane.callback(), 1, state) == 0 { return false }
+    std.hot.with_box_mut<WindowState, ()>(state, { mut s => s.hwnd = hwnd })
+    let module = Pane.module(0)
+    for big in 0u64..2 {
+        let side = Pane.metric(if big == 0 { 49 } else { 11 }) // SM_CXSMICON, SM_CXICON
+        let icon = Pane.image(module, 1, 1, side, side, 0)
+        if icon != 0 { let _ = Pane.send(hwnd, WM_SETICON, big, icon) }
+    }
+    let use_dark: i32 = if dark { 1 } else { 0 }
+    let _ = Pane.attribute(hwnd, 20, mut use_dark, 4) // DWMWA_USE_IMMERSIVE_DARK_MODE
+    let _ = Pane.shadow(hwnd, Margins { left: 0, right: 0, top: 0, bottom: 1 })
+    let info = MonitorInfo {}
+    if Pane.monitor(Pane.nearest(hwnd, 2), mut info) != 0 {
+        let r = initial_bounds(info.work, w, h, Pane.dpi(hwnd))
+        // SWP_FRAMECHANGED | SWP_NOZORDER | SWP_NOACTIVATE
+        let _ = Pane.position(hwnd, 0, r.left, r.top, r.right - r.left, r.bottom - r.top, 0x34)
+    }
+    true
+}
+
+fn animations_enabled() -> bool needs { Pane } {
+    let on: i32 = 1
+    Pane.setting(0x1042, 0, mut on, 0) == 0 || on != 0 // SPI_GETCLIENTAREAANIMATION
+}
+
+fn system_dark() -> bool needs { Pane } {
+    let key = wide("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize")
+    let light: u32 = 1
+    let size: u32 = 4
+    Pane.theme(0xFFFF_FFFF_8000_0001, key, wide("AppsUseLightTheme"), 0x10, 0, mut light, mut size) == 0 && light == 0
+}
+
+fn wide(text: str) -> Vec<u16> { std.sys.utf8_to_utf16_nul(text) }
+
+// The window, inbox and OLE callbacks run on the UI thread. Release each
+// borrow before a Windows call that can dispatch another message.
+struct WindowState {
+    hwnd: u64 = 0
+    paths: str = ""
+    events: u32 = 0
+    drag: bool = false
+    held: bool = false
+    tabs: u64 = 0
+}
+
+struct Pending { paths: str, events: u32, drag: bool }
+
+priv fn receive_paths(state: u64, paths: str) -> u64 {
+    std.hot.try_with_box_mut<WindowState, u64>(state, { mut s =>
+        s.paths.push(paths)
+        s.hwnd
+    }) ?? 0
+}
+
+fn signal(state: u64, flag: u32) {
+    let _ = std.hot.try_with_box_mut<WindowState, ()>(state, { mut s => s.events = s.events | flag })
+}
+
+fn pending(state: u64) -> Pending {
+    std.hot.with_box_mut<WindowState, Pending>(state, { mut s =>
+        let events = s.events
+        s.events = 0
+        Pending { events, paths: std.mem.take(mut s.paths), drag: s.drag }
+    })
+}
+
+fn update_frame(state: u64, tabs: u64, dirty: bool) needs { Pane } {
+    let hwnd = std.hot.with_box_mut<WindowState, u64>(state, { mut s =>
+        s.tabs = tabs
+        let changed = s.held != dirty
+        s.held = dirty
+        if changed { s.hwnd } else { 0 }
+    })
+    if hwnd == 0 { return }
+    if dirty { let _ = Pane.block(hwnd, wide("Some pages are not saved yet")) }
+    else { let _ = Pane.unblock(hwnd) }
+}
+
+fn toggle_maximized(hwnd: u64) needs { Pane } {
+    let _ = Pane.show(hwnd, if Pane.zoomed(hwnd) != 0 { SW_RESTORE } else { SW_MAXIMIZE })
+}

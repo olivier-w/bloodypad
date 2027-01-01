@@ -1,0 +1,162 @@
+/// File handoff between Bloodypad windows in the same Windows session.
+namespace bloodypad
+
+@derive(Copy)
+struct Inbox {
+    sent: bool = false
+    mutex: u64 = 0
+    hwnd: u64 = 0
+    instance: u64 = 0
+    registered: bool = false
+}
+
+priv const INBOX_NAME: str = "BloodypadInbox"
+priv const INBOX_TAG: u64 = 0xB100D
+priv const HWND_MESSAGE: u64 = 0xFFFF_FFFF_FFFF_FFFD
+priv const GWLP_USERDATA: i32 = -21
+priv const WM_COPYDATA: u32 = 0x4A
+priv const WM_NCCREATE: u32 = 0x81
+
+@derive(Copy)
+@repr(C, nopad)
+priv struct MailCallback { priv tag: u8 }
+
+/// WNDCLASSW on Windows x64.
+@repr(C)
+priv struct MailClass {
+    style: u32 = 0
+    procedure: u64
+    class_extra: i32 = 0
+    window_extra: i32 = 0
+    instance: u64
+    icon: u64 = 0
+    cursor: u64 = 0
+    background: u64 = 0
+    menu: u64 = 0
+    name: u64
+}
+
+/// COPYDATASTRUCT on Windows x64. The low 32 bits of the middle word hold
+/// cbData. The top 32 bits are alignment padding and may contain any value.
+@derive(Copy)
+@repr(C)
+priv struct MailPacket { tag: u64, bytes: u64, data: u64 }
+
+extern service Mail {
+    @c_symbol("pad_receive")
+    fn callback() -> std.ffi.CFn<MailCallback>
+    fn mutex(security: u64, owner: i32, @ptr name: [u16]) -> u64 = "CreateMutexW"
+    fn error() -> u32 = "GetLastError"
+    fn close(handle: u64) -> i32 = "CloseHandle"
+    fn find(parent: u64, after: u64, @ptr name: [u16], title: u64) -> u64 = "FindWindowExW"
+    fn process(hwnd: u64, mut process: u32) -> u32 = "GetWindowThreadProcessId"
+    fn allow(process: u32) -> i32 = "AllowSetForegroundWindow"
+    fn send(hwnd: u64, msg: u32, wp: u64, packet: MailPacket, flags: u32, timeout: u32, mut taken: u64) -> i64 = "SendMessageTimeoutW"
+    fn sleep(ms: u32) = "Sleep"
+    fn module(name: u64) -> u64 = "GetModuleHandleW"
+    fn register(class: MailClass) -> u16 = "RegisterClassW"
+    fn create(ex: u32, @ptr name: [u16], @ptr title: [u16], style: u32, x: i32, y: i32, w: i32, h: i32, parent: u64, menu: u64, instance: u64, state: u64) -> u64 = "CreateWindowExW"
+    fn set(hwnd: u64, slot: i32, value: u64) -> u64 = "SetWindowLongPtrW"
+    fn get(hwnd: u64, slot: i32) -> u64 = "GetWindowLongPtrW"
+    fn destroy(hwnd: u64) -> i32 = "DestroyWindow"
+    fn unregister(@ptr name: [u16], instance: u64) -> i32 = "UnregisterClassW"
+    fn default_proc(hwnd: u64, msg: u32, wp: u64, lp: u64) -> i64 = "DefWindowProcW"
+    fn minimized(hwnd: u64) -> i32 = "IsIconic"
+    fn show(hwnd: u64, action: i32) -> i32 = "ShowWindow"
+    fn foreground(hwnd: u64) -> i32 = "SetForegroundWindow"
+    fn alloc(flags: u32, bytes: u64) -> u64 = "LocalAlloc"
+    fn free(addr: u64) -> u64 = "LocalFree"
+}
+
+priv fn unpack_mail(packet: MailPacket) -> Option<str> needs { std.Unsafe } {
+    if packet.tag != INBOX_TAG { return .None }
+    let n = packet.bytes & 0xFFFF_FFFF
+    if n == 0 { return .Some("") }
+    if packet.data == 0 { return .None }
+    let data = std.ffi.Ptr.from_raw<u8>(packet.data)
+    let bytes = Vec.with_capacity<u8>(n)
+    for i in 0..n { bytes.push(data.read_at(i)) }
+    .Some(std.text.from_utf8(bytes) catch { std.Malformed { .. } => return .None })
+}
+
+@c_fn("pad_receive")
+priv fn mail_proc(hwnd: u64, msg: u32, wp: u64, lp: u64) -> i64 {
+    provide { std.Unsafe, Mail } {
+        if msg == WM_NCCREATE && lp != 0 {
+            // The first field of CREATESTRUCTW is the creation parameter.
+            let state = std.ffi.Ptr.from_raw<u64>(lp).read()
+            let _ = Mail.set(hwnd, GWLP_USERDATA, state)
+        }
+        if msg == WM_COPYDATA {
+            let state = Mail.get(hwnd, GWLP_USERDATA)
+            if state == 0 || lp == 0 { return 0 }
+            let packet = std.ffi.Ptr.from_raw<MailPacket>(lp).read()
+            let .Some(paths) = unpack_mail(packet) else { return 0 }
+            // Drop all state borrows before Windows can call the app again.
+            let target = receive_paths(state, paths)
+            if target != 0 {
+                if Mail.minimized(target) != 0 { let _ = Mail.show(target, 9) } // SW_RESTORE
+                let _ = Mail.foreground(target)
+            }
+            return 1
+        }
+        Mail.default_proc(hwnd, msg, wp, lp)
+    }
+}
+
+priv fn forward_paths(other: u64, paths: str) -> bool needs { Mail, std.Unsafe } {
+    if paths.len() > 0xFFFF_FFFF { return false }
+    let data = Mail.alloc(0, paths.len() + 1)
+    if data == 0 { return false }
+    defer { let _ = Mail.free(data) }
+    let dst = std.ffi.MutPtr.from_raw<u8>(data)
+    for i in 0..paths.len() { dst.write_at(i, paths.byte(i)) }
+    let packet = MailPacket { tag: INBOX_TAG, bytes: paths.len(), data }
+    let process: u32 = 0
+    let taken: u64 = 0
+    let _ = Mail.process(other, mut process)
+    let _ = Mail.allow(process)
+    // SMTO_ABORTIFHUNG. A stalled window must not prevent a new one from opening.
+    Mail.send(other, WM_COPYDATA, 0, packet, 2, 3000, mut taken) != 0 && taken != 0
+}
+
+priv fn keep_mutex_name(_name: [u16]) {}
+
+fn claim_inbox(paths: str, state: u64) -> Inbox needs { Mail, std.Unsafe } {
+    let name = wide(INBOX_NAME)
+    let key = wide("Local\\BloodypadOne")
+    // Keep the buffer alive until GetLastError has read the mutex result.
+    defer keep_mutex_name(key)
+    let mutex = Mail.mutex(0, 0, key)
+    let exists = Mail.error() == 183 // ERROR_ALREADY_EXISTS
+    if mutex != 0 && exists {
+        for _ in 0..40 {
+            let other = Mail.find(HWND_MESSAGE, 0, name, 0)
+            if other != 0 {
+                if forward_paths(other, paths) {
+                    let _ = Mail.close(mutex)
+                    return Inbox { sent: true }
+                }
+                break
+            }
+            Mail.sleep(25)
+        }
+    }
+    let instance = Mail.module(0)
+    let addr = Mail.alloc(0, name.len() * 2)
+    if addr == 0 { return Inbox { mutex } }
+    defer { let _ = Mail.free(addr) }
+    let dst = std.ffi.MutPtr.from_raw<u16>(addr)
+    for i in 0..name.len() { dst.write_at(i, name[i]) }
+    let class = MailClass { procedure: Mail.callback().raw(), instance, name: addr }
+    let registered = Mail.register(class) != 0
+    let title: [u16; 1] = [0]
+    let hwnd = Mail.create(0, name, title, 0, 0, 0, 0, 0, HWND_MESSAGE, 0, instance, state)
+    Inbox { mutex, hwnd, instance, registered }
+}
+
+fn close_inbox(inbox: Inbox) needs { Mail, std.Unsafe } {
+    if inbox.hwnd != 0 { let _ = Mail.destroy(inbox.hwnd) }
+    if inbox.registered { let _ = Mail.unregister(wide(INBOX_NAME), inbox.instance) }
+    if inbox.mutex != 0 { let _ = Mail.close(inbox.mutex) }
+}

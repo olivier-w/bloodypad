@@ -375,12 +375,6 @@ fn icon_button(mut v: ui.View<Msg>, key: str, x: f32, y: f32, w: f32, h: f32, p:
     }
 }
 
-/// The parts of the strip that take clicks; the rest moves the window.
-pub fn App.controls(s: App) -> Vec<f32> {
-    let end = 44.0 + s.tab_width() * s.docs.len().to_f32()
-    [4.0, 4.0, 34.0, 36.0, 44.0, 5.0, end - 44.0 + 38.0, 35.0]
-}
-
 /// What a tab says: the name, and the folder as well when another tab has the same name.
 pub fn App.label(s: App, k: u64) -> str {
     let d = s.docs[k]
